@@ -10,10 +10,14 @@ struct VoiceNoteEditView: View {
 
     @Bindable var voiceNote: VoiceNote
     var attachmentStore: AttachmentStore
+    var audioPlaybackService: AudioPlaybackService
+    var statusMessage: String?
     var onAction: (Action) -> Void
     @State private var isExtracting = false
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var attachmentErrorMessage: String?
+    @State private var playbackErrorMessage: String?
+    @State private var isPlaying = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -48,14 +52,37 @@ struct VoiceNoteEditView: View {
                 VStack(alignment: .leading, spacing: ObliSpacing.lg) {
                     SyncStrip(state: .offline)
 
+                    if let statusMessage {
+                        ObliCard(accent: ObliColors.cautionYellow) {
+                            Label(statusMessage, systemImage: "exclamationmark.circle")
+                                .font(ObliTypography.body(14, weight: .medium))
+                                .foregroundStyle(ObliColors.slate600)
+                        }
+                    }
+
                     ObliCard {
                         HStack(spacing: ObliSpacing.md) {
-                            Circle()
-                                .fill(ObliColors.fieldGreen)
-                                .frame(width: 38, height: 38)
-                                .overlay(Image(systemName: "play.fill").foregroundStyle(.white))
+                            Button {
+                                togglePlayback()
+                            } label: {
+                                Circle()
+                                    .fill(isPlaying ? ObliColors.brickRed : ObliColors.fieldGreen)
+                                    .frame(width: 38, height: 38)
+                                    .overlay(
+                                        Image(systemName: isPlaying ? "stop.fill" : "play.fill")
+                                            .foregroundStyle(.white)
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(isPlaying ? "Stop audio playback" : "Play audio")
 
-                            WaveformView(bars: 28, color: ObliColors.amber, height: 32, seed: Int(voiceNote.durationSeconds))
+                            WaveformView(
+                                bars: 28,
+                                color: ObliColors.amber,
+                                height: 32,
+                                seed: Int(voiceNote.durationSeconds),
+                                samples: voiceNote.waveformSamples
+                            )
                             Spacer()
                             Text(durationText)
                                 .font(ObliTypography.mono(12, weight: .semibold))
@@ -130,7 +157,7 @@ struct VoiceNoteEditView: View {
                 ObliButton(
                     title: isExtracting ? "Filling RFI fields" : "Continue to RFI review",
                     systemImage: "doc.text.magnifyingglass",
-                    isDisabled: isExtracting
+                    isDisabled: isExtracting || voiceNote.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 ) {
                     isExtracting = true
                     onAction(.continueToReview)
@@ -155,10 +182,27 @@ struct VoiceNoteEditView: View {
             voiceNote.updatedAt = Date()
             voiceNote.state = .draft
         }
+        .onChange(of: statusMessage) {
+            // Extraction was gated or failed upstream; re-enable the button.
+            if statusMessage != nil {
+                isExtracting = false
+            }
+        }
+        .onDisappear {
+            Task {
+                await audioPlaybackService.stop()
+                isPlaying = false
+            }
+        }
         .alert("Attachment failed", isPresented: attachmentErrorBinding) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(attachmentErrorMessage ?? "Obli could not save that attachment locally.")
+        }
+        .alert("Playback failed", isPresented: playbackErrorBinding) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(playbackErrorMessage ?? "Obli could not play that recording.")
         }
     }
 
@@ -173,6 +217,41 @@ struct VoiceNoteEditView: View {
         } set: { isPresented in
             if !isPresented {
                 attachmentErrorMessage = nil
+            }
+        }
+    }
+
+    private var playbackErrorBinding: Binding<Bool> {
+        Binding {
+            playbackErrorMessage != nil
+        } set: { isPresented in
+            if !isPresented {
+                playbackErrorMessage = nil
+            }
+        }
+    }
+
+    private func togglePlayback() {
+        guard let localAudioPath = voiceNote.localAudioPath, !localAudioPath.isEmpty else {
+            playbackErrorMessage = "This voice note does not have a saved audio file."
+            return
+        }
+
+        Task {
+            if isPlaying {
+                await audioPlaybackService.stop()
+                isPlaying = false
+                return
+            }
+
+            do {
+                isPlaying = true
+                // play(url:) suspends until playback finishes or is stopped.
+                try await audioPlaybackService.play(url: URL(fileURLWithPath: localAudioPath))
+                isPlaying = false
+            } catch {
+                isPlaying = false
+                playbackErrorMessage = error.localizedDescription
             }
         }
     }

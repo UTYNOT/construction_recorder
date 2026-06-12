@@ -12,6 +12,7 @@ final class VoiceNote: Identifiable {
     var transcript: String
     var stateRawValue: String
     var associatedRFILocalID: UUID?
+    var waveformSamples: [Double]
 
     var project: Project?
 
@@ -36,6 +37,7 @@ final class VoiceNote: Identifiable {
         transcript: String,
         state: VoiceNoteState,
         associatedRFILocalID: UUID? = nil,
+        waveformSamples: [Double] = [],
         project: Project? = nil,
         segments: [VoiceSegment] = [],
         attachments: [Attachment] = []
@@ -49,6 +51,7 @@ final class VoiceNote: Identifiable {
         self.transcript = transcript
         self.stateRawValue = state.rawValue
         self.associatedRFILocalID = associatedRFILocalID
+        self.waveformSamples = waveformSamples
         self.project = project
         self.segments = segments
         self.attachments = attachments

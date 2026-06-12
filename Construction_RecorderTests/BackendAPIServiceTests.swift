@@ -67,8 +67,10 @@ struct BackendAPIServiceTests {
                 let body = String(data: request.httpBodyStreamData, encoding: .utf8)
                 #expect(body?.contains("Rebar conflict") == true)
                 #expect(body?.contains("Nora Kim") == true)
+                #expect(body?.contains("D-1") == true)
                 #expect(body?.contains("Elena Voss") == true)
-                return jsonResponse(#"{"rfi":{"number":"RFI-777"}}"#)
+                #expect(body?.contains("D-2") == true)
+                return jsonResponse(#"{"rfi":{"id":928812,"number":"RFI-777"}}"#)
             default:
                 Issue.record("Unexpected request path: \(request.url?.path ?? "nil")")
                 return jsonResponse(#"{}"#, statusCode: 404)
@@ -77,7 +79,7 @@ struct BackendAPIServiceTests {
 
         let projects = try await service.fetchProjects()
         let directory = try await service.fetchDirectory(companyID: "C-117", projectID: "P-2184")
-        let number = try await service.submitRFI(
+        let creation = try await service.submitRFI(
             RFISubmitRequest(
                 localID: UUID(uuidString: "11111111-1111-1111-1111-111111111111")!,
                 idempotencyKey: "stable-key",
@@ -85,7 +87,9 @@ struct BackendAPIServiceTests {
                 question: "Confirm direction.",
                 dueDate: Date(timeIntervalSince1970: 1_767_139_200),
                 rfiManager: "Nora Kim",
+                rfiManagerProcoreID: "D-1",
                 assignees: "Elena Voss",
+                assigneeProcoreIDs: ["D-2"],
                 specification: "03 30 00",
                 drawing: "S-204",
                 location: "Grid C4",
@@ -96,8 +100,41 @@ struct BackendAPIServiceTests {
 
         #expect(projects.first?.id == "P-2184")
         #expect(directory.first?.name == "Nora Kim")
-        #expect(number == "RFI-777")
+        #expect(creation.procoreID == "928812")
+        #expect(creation.procoreNumber == "RFI-777")
         #expect(seenPaths == ["/api/procore/projects", "/api/procore/directory", "/api/procore/rfis"])
+    }
+
+    @Test func uploadAttachmentPostsMultipartAndDecodesID() async throws {
+        let service = makeService { request in
+            #expect(request.url?.path == "/api/procore/rfis/928812/attachments")
+            #expect(request.url?.query?.contains("company_id=C-117") == true)
+            #expect(request.url?.query?.contains("project_id=P-2184") == true)
+            #expect(request.httpMethod == "POST")
+            #expect(request.value(forHTTPHeaderField: "Content-Type")?.contains("multipart/form-data") == true)
+            #expect(request.value(forHTTPHeaderField: "Idempotency-Key") == "attachment-key")
+            let body = String(data: request.httpBodyStreamData, encoding: .utf8)
+            #expect(body?.contains("photo.jpg") == true)
+            #expect(body?.contains("image/jpeg") == true)
+
+            return jsonResponse(#"{"data":{"attachment":{"id":"ATT-777"}}}"#)
+        }
+        let photoURL = FileManager.default.temporaryDirectory.appendingPathComponent("photo.jpg")
+        try Data("image-bytes".utf8).write(to: photoURL)
+
+        let result = try await service.uploadAttachment(
+            ProcoreAttachmentUploadRequest(
+                companyID: "C-117",
+                projectID: "P-2184",
+                rfiID: "928812",
+                attachmentLocalID: UUID(uuidString: "22222222-2222-2222-2222-222222222222")!,
+                fileURL: photoURL,
+                mimeType: "image/jpeg",
+                idempotencyKey: "attachment-key"
+            )
+        )
+
+        #expect(result.procoreAttachmentID == "ATT-777")
     }
 
     @Test func procoreStatusDecodesResponseAndUsesQueryIDs() async throws {
@@ -126,6 +163,31 @@ struct BackendAPIServiceTests {
         #expect(status.responseText == "Proceed with revised embed plate placement.")
         #expect(status.responseAuthor == "Elena Voss")
         #expect(status.respondedAt != nil)
+    }
+
+    @Test func logRFINotePatchesExistingRFI() async throws {
+        let service = makeService { request in
+            #expect(request.url?.path == "/api/procore/rfis/928812")
+            #expect(request.url?.query?.contains("company_id=C-117") == true)
+            #expect(request.url?.query?.contains("project_id=P-2184") == true)
+            #expect(request.httpMethod == "PATCH")
+            #expect(request.value(forHTTPHeaderField: "Idempotency-Key") == "note-key")
+            let body = String(data: request.httpBodyStreamData, encoding: .utf8)
+            #expect(body?.contains("AI context missed the revised embed detail.") == true)
+            #expect(body?.contains("field_note") == true)
+
+            return jsonResponse(#"{"ok":true}"#)
+        }
+
+        try await service.logRFINote(
+            ProcoreRFINoteRequest(
+                companyID: "C-117",
+                projectID: "P-2184",
+                rfiID: "928812",
+                note: "AI context missed the revised embed detail.",
+                idempotencyKey: "note-key"
+            )
+        )
     }
 
     @Test func procoreContextDecodesNestedResponse() async throws {

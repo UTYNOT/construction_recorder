@@ -8,6 +8,7 @@ final class VoiceSegment: Identifiable {
     var durationSeconds: Double
     var localAudioPath: String?
     var transcript: String
+    var waveformSamples: [Double]
     var createdAt: Date
 
     var voiceNote: VoiceNote?
@@ -20,6 +21,7 @@ final class VoiceSegment: Identifiable {
         durationSeconds: Double,
         localAudioPath: String? = nil,
         transcript: String,
+        waveformSamples: [Double] = [],
         createdAt: Date = Date(),
         voiceNote: VoiceNote? = nil
     ) {
@@ -28,6 +30,7 @@ final class VoiceSegment: Identifiable {
         self.durationSeconds = durationSeconds
         self.localAudioPath = localAudioPath
         self.transcript = transcript
+        self.waveformSamples = waveformSamples
         self.createdAt = createdAt
         self.voiceNote = voiceNote
     }

@@ -1,0 +1,15 @@
+{
+  "name": "obli-construction-recorder",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "api": "python3 backend/run_api.py",
+    "api:node": "node backend/server.mjs",
+    "api:check": "node backend/check-fastapi-smoke.mjs",
+    "api:check:node": "node backend/check-contract.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

@@ -2,7 +2,7 @@ import Foundation
 import SwiftData
 
 enum SeedData {
-    static func ensureSeeded(in context: ModelContext, existingProjectCount: Int) {
+    static func ensureSeeded(in context: ModelContext, existingProjectCount: Int, includeDemoRecords: Bool = true) {
         guard existingProjectCount == 0 else { return }
 
         let project = Project(
@@ -16,6 +16,12 @@ enum SeedData {
             defaultRFIManager: "Nora Kim",
             lastSyncAt: Calendar.current.date(byAdding: .minute, value: -2, to: Date())
         )
+
+        guard includeDemoRecords else {
+            context.insert(project)
+            try? context.save()
+            return
+        }
 
         let openRFI = RFI(
             procoreID: "928812",
@@ -116,5 +122,42 @@ enum SeedData {
         note.attachments = [attachment]
 
         try? context.save()
+    }
+
+    static func removeDemoRecordsIfNeeded(in context: ModelContext, backendModeEnabled: Bool) {
+        guard backendModeEnabled else { return }
+
+        removeRecords(
+            RFI.self,
+            in: context,
+            matching: [
+                "Rebar conflict at north stair landing",
+                "Sleeve missing at east corridor wall",
+            ],
+            value: \.subject
+        )
+        removeRecords(
+            VoiceNote.self,
+            in: context,
+            matching: [
+                "North stair landing, grid C4, level two. Rebar is clashing with the embed plate before the pour. Need engineer direction before closeout.",
+            ],
+            value: \.transcript
+        )
+
+        try? context.save()
+    }
+
+    private static func removeRecords<Model: PersistentModel>(
+        _ model: Model.Type,
+        in context: ModelContext,
+        matching seededValues: Set<String>,
+        value: KeyPath<Model, String>
+    ) {
+        guard let records = try? context.fetch(FetchDescriptor<Model>()) else { return }
+
+        for record in records where seededValues.contains(record[keyPath: value]) {
+            context.delete(record)
+        }
     }
 }

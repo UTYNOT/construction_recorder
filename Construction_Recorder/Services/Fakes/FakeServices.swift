@@ -1,16 +1,43 @@
 import Foundation
 
 struct FakeAuthService: AuthService {
-    func signIn(displayName: String) async throws -> SignedInUser {
+    func startProcoreOAuth() async throws -> ProcoreOAuthStart {
+        ProcoreOAuthStart(
+            authorizationURL: URL(string: "obli://auth/procore/callback?code=preview")!,
+            state: "preview"
+        )
+    }
+
+    func completeProcoreOAuth(callbackURL: URL) async throws -> AuthSession {
+        AuthSession(
+            user: previewUser,
+            expiresAt: Date().addingTimeInterval(60 * 60),
+            isProcoreConnected: true
+        )
+    }
+
+    func restoreSession() async throws -> AuthSession? {
+        AuthSession(
+            user: previewUser,
+            expiresAt: Date().addingTimeInterval(60 * 60),
+            isProcoreConnected: true
+        )
+    }
+
+    func refreshSessionIfNeeded() async throws -> AuthSession? {
+        try await restoreSession()
+    }
+
+    func signOut() async {}
+
+    private var previewUser: SignedInUser {
         SignedInUser(
-            displayName: displayName.isEmpty ? "Sam Carter" : displayName,
+            displayName: "Sam Carter",
             email: "sam.carter@example.com",
             procoreUserID: "U-204",
             procoreCompanyID: "C-117"
         )
     }
-
-    func signOut() async {}
 }
 
 struct FakeProcoreAPIClient: ProcoreAPIClient {
@@ -29,12 +56,16 @@ struct FakeProcoreAPIClient: ProcoreAPIClient {
         ]
     }
 
-    func submitRFI(_ request: RFISubmitRequest) async throws -> String {
+    func submitRFI(_ request: RFISubmitRequest) async throws -> ProcoreRFICreationResult {
         let checksum = request.idempotencyKey.unicodeScalars.reduce(0) { partial, scalar in
             (partial + Int(scalar.value)) % 900
         }
         let suffix = checksum + 100
-        return "RFI-\(suffix)"
+        return ProcoreRFICreationResult(procoreID: "fake-\(suffix)", procoreNumber: "RFI-\(suffix)")
+    }
+
+    func uploadAttachment(_ request: ProcoreAttachmentUploadRequest) async throws -> ProcoreAttachmentUploadResult {
+        ProcoreAttachmentUploadResult(procoreAttachmentID: "ATT-\(request.attachmentLocalID.uuidString)")
     }
 
     func fetchRFIStatus(companyID: String, projectID: String, rfiID: String) async throws -> ProcoreRFIStatusResult {
@@ -85,16 +116,30 @@ struct FakeAudioRecorderService: AudioRecorderService {
         )
     }
 
+    func meterLevelUpdates() async -> AsyncStream<RecordingMeterLevel> {
+        AsyncStream { continuation in
+            [0.2, 0.5, 0.8, 0.35, 0.65].forEach {
+                continuation.yield(RecordingMeterLevel(averagePower: Float(($0 * 60) - 60), peakPower: 0))
+            }
+            continuation.finish()
+        }
+    }
+
     func stopRecording(session: RecordingSession) async throws -> URL {
         session.fileURL
     }
 }
 
+actor FakeAudioPlaybackService: AudioPlaybackService {
+    func play(url: URL) async throws {}
+    func stop() async {}
+}
+
 struct FakeSpeechTranscriptionService: SpeechTranscriptionService {
     func transcribeAudio(at fileURL: URL) async throws -> TranscriptionResult {
         TranscriptionResult(
-            transcript: "North stair landing, grid C4, level two. Rebar is clashing with the embed plate before the pour.",
-            durationSeconds: 37
+            transcript: "Mock transcription result. Enable the backend to replace this with an OpenAI transcript.",
+            durationSeconds: 5
         )
     }
 }

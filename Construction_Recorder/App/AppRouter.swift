@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftUI
 
 enum AppRoute: Hashable {
     case login
@@ -16,7 +17,24 @@ enum AppRoute: Hashable {
 
 @Observable
 final class AppRouter {
-    var route: AppRoute = .login
+    @ObservationIgnored
+    private var storedRoute: AppRoute = .login
+
+    /// Route changes are wrapped in an animation so screen swaps cross-fade
+    /// instead of snapping.
+    var route: AppRoute {
+        get {
+            access(keyPath: \.route)
+            return storedRoute
+        }
+        set {
+            withMutation(keyPath: \.route) {
+                withAnimation(.easeInOut(duration: 0.22)) {
+                    storedRoute = newValue
+                }
+            }
+        }
+    }
 
     func showProjectPicker() {
         route = .projectPicker

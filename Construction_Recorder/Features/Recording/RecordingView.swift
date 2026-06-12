@@ -3,7 +3,7 @@ import SwiftUI
 struct RecordingView: View {
     enum Result {
         case cancel
-        case saved(transcript: String, durationSeconds: Double, audioPath: String)
+        case saved(transcript: String, durationSeconds: Double, audioPath: String, waveformSamples: [Double])
     }
 
     var project: Project
@@ -16,6 +16,7 @@ struct RecordingView: View {
     @State private var permissionDenied = false
     @State private var recordingError: String?
     @State private var showCancelConfirmation = false
+    @State private var waveformSamples: [Double] = Array(repeating: 0.18, count: 30)
 
     var body: some View {
         VStack(spacing: 0) {
@@ -72,16 +73,16 @@ struct RecordingView: View {
                     .monospacedDigit()
             }
 
-            WaveformView(bars: 30, color: ObliColors.amber, height: 68, seed: seconds)
+            WaveformView(bars: 30, color: ObliColors.amber, height: 68, seed: seconds, samples: waveformSamples, isLive: true)
                 .padding(.vertical, ObliSpacing.xl)
                 .opacity(session == nil ? 0.35 : 1)
 
             VStack(alignment: .leading, spacing: ObliSpacing.md) {
-                Text("LIVE TRANSCRIPT")
+                Text("AUDIO")
                     .font(ObliTypography.mono(11, weight: .semibold))
                     .foregroundStyle(ObliColors.slate600)
 
-                Text("Audio is being saved locally first. Obli will transcribe it after the recording is safely stored.")
+                Text("Recording locally")
                     .font(ObliTypography.body(18))
                     .foregroundStyle(ObliColors.slate950)
                     .lineSpacing(5)
@@ -99,11 +100,6 @@ struct RecordingView: View {
             Spacer()
 
             VStack(spacing: ObliSpacing.md) {
-                HStack {
-                    ObliTag(title: "Grid C4 · auto", systemImage: "mappin.and.ellipse")
-                    ObliTag(title: "RFI detected", systemImage: "doc.text.magnifyingglass")
-                }
-
                 VoiceButton(isRecording: true, size: 82) {
                     stopAndSave()
                 }
@@ -165,9 +161,22 @@ struct RecordingView: View {
             session = try await audioRecorderService.startRecording(projectID: project.localID)
             isStarting = false
             startTimer()
+            observeMeterLevels()
         } catch {
             isStarting = false
             recordingError = error.localizedDescription
+        }
+    }
+
+    private func observeMeterLevels() {
+        Task {
+            let updates = await audioRecorderService.meterLevelUpdates()
+            for await level in updates {
+                waveformSamples.append(level.normalized)
+                if waveformSamples.count > 30 {
+                    waveformSamples.removeFirst(waveformSamples.count - 30)
+                }
+            }
         }
     }
 
@@ -180,7 +189,8 @@ struct RecordingView: View {
             onDone(.saved(
                 transcript: "",
                 durationSeconds: max(Double(seconds), 5),
-                audioPath: fileURL?.path ?? session.fileURL.path
+                audioPath: fileURL?.path ?? session.fileURL.path,
+                waveformSamples: waveformSamples
             ))
         }
     }

@@ -3,12 +3,14 @@ import Foundation
 struct BackendAPIService: ProcoreAPIClient, SpeechTranscriptionService, RFIExtractionService, ProcoreContextService {
     private let baseURL: URL
     private let urlSession: URLSession
+    private let tokenStore: AuthTokenStore?
     private let jsonEncoder: JSONEncoder
     private let jsonDecoder: JSONDecoder
 
-    init(baseURL: URL, urlSession: URLSession = .shared) {
+    init(baseURL: URL, urlSession: URLSession = .shared, tokenStore: AuthTokenStore? = nil) {
         self.baseURL = baseURL
         self.urlSession = urlSession
+        self.tokenStore = tokenStore
         let jsonEncoder = JSONEncoder()
         jsonEncoder.dateEncodingStrategy = .iso8601
         self.jsonEncoder = jsonEncoder
@@ -69,11 +71,40 @@ struct BackendAPIService: ProcoreAPIClient, SpeechTranscriptionService, RFIExtra
         return response.people.map(\.domainValue)
     }
 
-    func submitRFI(_ request: RFISubmitRequest) async throws -> String {
+    func submitRFI(_ request: RFISubmitRequest) async throws -> ProcoreRFICreationResult {
         var urlRequest = try jsonRequest(path: "/api/procore/rfis", body: RFISubmitRequestBody(request: request))
         urlRequest.setValue(request.idempotencyKey, forHTTPHeaderField: "Idempotency-Key")
         let response: BackendRFISubmitResponse = try await decodedResponse(for: urlRequest)
-        return response.procoreNumber
+        return response.domainValue
+    }
+
+    func uploadAttachment(_ request: ProcoreAttachmentUploadRequest) async throws -> ProcoreAttachmentUploadResult {
+        var components = URLComponents(url: url(for: "/api/procore/rfis/\(request.rfiID)/attachments"), resolvingAgainstBaseURL: false)
+        components?.queryItems = [
+            URLQueryItem(name: "company_id", value: request.companyID),
+            URLQueryItem(name: "project_id", value: request.projectID),
+        ]
+        guard let url = components?.url else {
+            throw BackendAPIError.invalidURL
+        }
+
+        let boundary = "Obli-\(UUID().uuidString)"
+        let fileData = try Data(contentsOf: request.fileURL)
+        var urlRequest = URLRequest(url: url)
+        urlRequest.httpMethod = "POST"
+        urlRequest.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        urlRequest.setValue("application/json", forHTTPHeaderField: "Accept")
+        urlRequest.setValue(request.idempotencyKey, forHTTPHeaderField: "Idempotency-Key")
+        urlRequest.httpBody = multipartBody(
+            fieldName: "attachment",
+            fileName: request.fileURL.lastPathComponent.isEmpty ? "attachment" : request.fileURL.lastPathComponent,
+            mimeType: request.mimeType,
+            data: fileData,
+            boundary: boundary
+        )
+
+        let response: BackendAttachmentUploadResponse = try await decodedResponse(for: urlRequest)
+        return response.domainValue
     }
 
     func fetchRFIStatus(companyID: String, projectID: String, rfiID: String) async throws -> ProcoreRFIStatusResult {
@@ -127,6 +158,7 @@ struct BackendAPIService: ProcoreAPIClient, SpeechTranscriptionService, RFIExtra
     }
 
     private func decodedResponse<ResponseBody: Decodable>(for request: URLRequest) async throws -> ResponseBody {
+        let request = try await authenticated(request)
         let (data, response) = try await urlSession.data(for: request)
         guard let httpResponse = response as? HTTPURLResponse else {
             throw BackendAPIError.invalidResponse
@@ -144,6 +176,7 @@ struct BackendAPIService: ProcoreAPIClient, SpeechTranscriptionService, RFIExtra
     }
 
     private func emptyResponse(for request: URLRequest) async throws {
+        let request = try await authenticated(request)
         let (data, response) = try await urlSession.data(for: request)
         guard let httpResponse = response as? HTTPURLResponse else {
             throw BackendAPIError.invalidResponse
@@ -156,6 +189,18 @@ struct BackendAPIService: ProcoreAPIClient, SpeechTranscriptionService, RFIExtra
 
     private func url(for path: String) -> URL {
         baseURL.appendingPathComponent(path.trimmingCharacters(in: CharacterSet(charactersIn: "/")))
+    }
+
+    private func authenticated(_ request: URLRequest) async throws -> URLRequest {
+        guard let tokenStore, request.value(forHTTPHeaderField: "Authorization") == nil else {
+            return request
+        }
+        guard let token = try await tokenStore.load(), !token.isExpired() else {
+            return request
+        }
+        var authenticatedRequest = request
+        authenticatedRequest.setValue("Bearer \(token.value)", forHTTPHeaderField: "Authorization")
+        return authenticatedRequest
     }
 
     private func multipartBody(
@@ -240,7 +285,9 @@ private struct RFISubmitRequestBody: Encodable {
     let kind: String
     let dueDate: Date?
     let rfiManager: String
+    let rfiManagerProcoreID: String?
     let assignees: String
+    let assigneeProcoreIDs: [String]
     let responsibleContractor: String
     let specification: String
     let drawing: String
@@ -262,7 +309,9 @@ private struct RFISubmitRequestBody: Encodable {
         self.kind = request.kind.rawValue
         self.dueDate = request.dueDate
         self.rfiManager = request.rfiManager
+        self.rfiManagerProcoreID = request.rfiManagerProcoreID
         self.assignees = request.assignees
+        self.assigneeProcoreIDs = request.assigneeProcoreIDs
         self.responsibleContractor = request.responsibleContractor
         self.specification = request.specification
         self.drawing = request.drawing
@@ -466,13 +515,34 @@ private struct BackendDirectoryPerson: Decodable {
 }
 
 private struct BackendRFISubmitResponse: Decodable {
+    let procoreID: String
     let procoreNumber: String
+
+    var domainValue: ProcoreRFICreationResult {
+        ProcoreRFICreationResult(
+            procoreID: procoreID.isEmpty ? procoreNumber : procoreID,
+            procoreNumber: procoreNumber
+        )
+    }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: AnyCodingKey.self)
         let dataContainer = try? container.nestedContainer(keyedBy: AnyCodingKey.self, forKey: "data")
         let rfiContainer = try? container.nestedContainer(keyedBy: AnyCodingKey.self, forKey: "rfi")
         let dataRFIContainer = try? dataContainer?.nestedContainer(keyedBy: AnyCodingKey.self, forKey: "rfi")
+        procoreID = container.string(for: "procoreID")
+            ?? container.string(for: "procoreId")
+            ?? container.string(for: "id")
+            ?? rfiContainer?.string(for: "procoreID")
+            ?? rfiContainer?.string(for: "procoreId")
+            ?? rfiContainer?.string(for: "id")
+            ?? dataContainer?.string(for: "procoreID")
+            ?? dataContainer?.string(for: "procoreId")
+            ?? dataContainer?.string(for: "id")
+            ?? dataRFIContainer?.string(for: "procoreID")
+            ?? dataRFIContainer?.string(for: "procoreId")
+            ?? dataRFIContainer?.string(for: "id")
+            ?? ""
         procoreNumber = container.string(for: "procoreNumber")
             ?? container.string(for: "rfiNumber")
             ?? container.string(for: "number")
@@ -481,6 +551,42 @@ private struct BackendRFISubmitResponse: Decodable {
             ?? dataContainer?.string(for: "rfiNumber")
             ?? dataContainer?.string(for: "number")
             ?? dataRFIContainer?.string(for: "number")
+            ?? ""
+    }
+}
+
+private struct BackendAttachmentUploadResponse: Decodable {
+    let procoreAttachmentID: String
+
+    var domainValue: ProcoreAttachmentUploadResult {
+        ProcoreAttachmentUploadResult(procoreAttachmentID: procoreAttachmentID)
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: AnyCodingKey.self)
+        let dataContainer = try? container.nestedContainer(keyedBy: AnyCodingKey.self, forKey: "data")
+        let attachmentContainer = try? container.nestedContainer(keyedBy: AnyCodingKey.self, forKey: "attachment")
+        let dataAttachmentContainer = try? dataContainer?.nestedContainer(keyedBy: AnyCodingKey.self, forKey: "attachment")
+        procoreAttachmentID = container.string(for: "procoreAttachmentID")
+            ?? container.string(for: "procoreAttachmentId")
+            ?? container.string(for: "attachmentID")
+            ?? container.string(for: "attachmentId")
+            ?? container.string(for: "id")
+            ?? attachmentContainer?.string(for: "procoreAttachmentID")
+            ?? attachmentContainer?.string(for: "procoreAttachmentId")
+            ?? attachmentContainer?.string(for: "attachmentID")
+            ?? attachmentContainer?.string(for: "attachmentId")
+            ?? attachmentContainer?.string(for: "id")
+            ?? dataContainer?.string(for: "procoreAttachmentID")
+            ?? dataContainer?.string(for: "procoreAttachmentId")
+            ?? dataContainer?.string(for: "attachmentID")
+            ?? dataContainer?.string(for: "attachmentId")
+            ?? dataContainer?.string(for: "id")
+            ?? dataAttachmentContainer?.string(for: "procoreAttachmentID")
+            ?? dataAttachmentContainer?.string(for: "procoreAttachmentId")
+            ?? dataAttachmentContainer?.string(for: "attachmentID")
+            ?? dataAttachmentContainer?.string(for: "attachmentId")
+            ?? dataAttachmentContainer?.string(for: "id")
             ?? ""
     }
 }

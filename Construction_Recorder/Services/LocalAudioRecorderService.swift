@@ -3,6 +3,8 @@ import Foundation
 
 final class LocalAudioRecorderService: NSObject, AudioRecorderService, @unchecked Sendable {
     private var recorder: AVAudioRecorder?
+    private var meterContinuation: AsyncStream<RecordingMeterLevel>.Continuation?
+    private var meterTask: Task<Void, Never>?
 
     func requestMicrophoneAccess() async -> Bool {
         await withCheckedContinuation { continuation in
@@ -35,15 +37,46 @@ final class LocalAudioRecorderService: NSObject, AudioRecorderService, @unchecke
         recorder.isMeteringEnabled = true
         recorder.record()
         self.recorder = recorder
+        startMetering()
 
         return RecordingSession(localID: UUID(), startedAt: Date(), fileURL: fileURL)
     }
 
+    func meterLevelUpdates() async -> AsyncStream<RecordingMeterLevel> {
+        AsyncStream { continuation in
+            meterContinuation = continuation
+        }
+    }
+
     func stopRecording(session: RecordingSession) async throws -> URL {
+        stopMetering()
         recorder?.stop()
         recorder = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         return session.fileURL
+    }
+
+    private func startMetering() {
+        stopMetering()
+        meterTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let recorder = self?.recorder else { break }
+                recorder.updateMeters()
+                let level = RecordingMeterLevel(
+                    averagePower: recorder.averagePower(forChannel: 0),
+                    peakPower: recorder.peakPower(forChannel: 0)
+                )
+                self?.meterContinuation?.yield(level)
+                try? await Task.sleep(for: .milliseconds(80))
+            }
+        }
+    }
+
+    private func stopMetering() {
+        meterTask?.cancel()
+        meterTask = nil
+        meterContinuation?.finish()
+        meterContinuation = nil
     }
 
     private func makeRecordingURL(projectID: UUID) throws -> URL {

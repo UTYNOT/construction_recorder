@@ -7,8 +7,10 @@ struct SyncQueueProcessorTests {
         let client = RecordingProcoreAPIClient()
         let project = makeProject()
         let rfi = makeReadyRFI(project: project)
+        let photoURL = FileManager.default.temporaryDirectory.appendingPathComponent("sync-photo.jpg")
+        try Data("image-bytes".utf8).write(to: photoURL)
         let attachment = Construction_Recorder.Attachment(
-            localFilePath: "/tmp/photo.jpg",
+            localFilePath: photoURL.path,
             mimeType: "image/jpeg",
             uploadState: .local,
             projectName: project.name,
@@ -26,23 +28,40 @@ struct SyncQueueProcessorTests {
             return true
         }
 
-        await processor.drainCreateRFIQueue(jobs: [job], rfis: [rfi], isNetworkReachable: true)
+        let uploadJob = SyncJob(
+            operation: .uploadAttachment,
+            entityLocalID: attachment.localID,
+            idempotencyKey: "\(rfi.idempotencyKey)-attachment-\(attachment.localID.uuidString)",
+            payloadSummary: "Upload sync-photo.jpg"
+        )
+
+        await processor.drainCreateRFIQueue(jobs: [job, uploadJob], rfis: [rfi], isNetworkReachable: true)
 
         let requests = await client.submittedRequests()
+        let uploadRequests = await client.attachmentRequests()
         #expect(requests.count == 1)
         #expect(requests.first?.idempotencyKey == rfi.idempotencyKey)
         #expect(requests.first?.attachmentLocalIDs == [attachment.localID])
         #expect(requests.first?.acceptedAIContextRelatedRecordID == "RFI-0417")
         #expect(requests.first?.loggedNote == "Field team prefers a note over the suggested context.")
+        #expect(uploadRequests.count == 1)
+        #expect(uploadRequests.first?.companyID == "C-117")
+        #expect(uploadRequests.first?.projectID == "P-2184")
+        #expect(uploadRequests.first?.rfiID == "928812")
+        #expect(uploadRequests.first?.attachmentLocalID == attachment.localID)
         #expect(job.state == .succeeded)
+        #expect(uploadJob.state == .succeeded)
         #expect(job.retryCount == 1)
+        #expect(uploadJob.retryCount == 1)
         #expect(job.lastError == nil)
         #expect(rfi.status == .awaitingResponse)
         #expect(rfi.procoreNumber == "RFI-777")
+        #expect(rfi.procoreID == "928812")
         #expect(attachment.uploadState == .uploaded)
-        #expect(attachment.procoreAttachmentID == "mock-\(attachment.localID.uuidString)")
+        #expect(attachment.procoreAttachmentID == "ATT-777")
         #expect(project.lastSyncAt != nil)
         #expect(saveActions.contains("complete RFI sync"))
+        #expect(saveActions.contains("complete attachment upload"))
     }
 
     @Test func retryFailedJobDoesNotGetStuckRunning() async throws {
@@ -208,6 +227,77 @@ struct SyncQueueProcessorTests {
         #expect(job.retryCount == 0)
     }
 
+    @Test func attachmentUploadFailureLeavesRFISubmittedAndAttachmentFailed() async throws {
+        let client = RecordingProcoreAPIClient()
+        await client.setAttachmentUploadError(BackendAPIError.httpStatus(500, "upload failed"))
+        let project = makeProject()
+        let rfi = makeReadyRFI(project: project)
+        rfi.status = .awaitingResponse
+        rfi.procoreID = "928812"
+        let attachment = Construction_Recorder.Attachment(
+            localFilePath: "/tmp/photo.jpg",
+            mimeType: "image/jpeg",
+            uploadState: .readyToUpload,
+            projectName: project.name,
+            uploadedBy: "Sam Carter",
+            rfi: rfi
+        )
+        rfi.attachments = [attachment]
+        let job = SyncJob(
+            operation: .uploadAttachment,
+            entityLocalID: attachment.localID,
+            idempotencyKey: "attachment-key",
+            payloadSummary: "Upload photo.jpg"
+        )
+        var saveActions: [String] = []
+        let processor = SyncQueueProcessor(procoreAPIClient: client) { action in
+            saveActions.append(action)
+            return true
+        }
+
+        await processor.syncAttachmentJob(job, rfis: [rfi], isNetworkReachable: true)
+
+        #expect(await client.attachmentRequests().count == 1)
+        #expect(job.state == .failed)
+        #expect(job.retryCount == 1)
+        #expect(job.lastError?.contains("upload failed") == true)
+        #expect(attachment.uploadState == .failed)
+        #expect(attachment.procoreAttachmentID == nil)
+        #expect(rfi.status == .awaitingResponse)
+        #expect(saveActions.contains("record attachment upload failure"))
+    }
+
+    @Test func offlineAttachmentUploadStaysQueued() async throws {
+        let client = RecordingProcoreAPIClient()
+        let project = makeProject()
+        let rfi = makeReadyRFI(project: project)
+        rfi.procoreID = "928812"
+        let attachment = Construction_Recorder.Attachment(
+            localFilePath: "/tmp/photo.jpg",
+            mimeType: "image/jpeg",
+            uploadState: .failed,
+            projectName: project.name,
+            uploadedBy: "Sam Carter",
+            rfi: rfi
+        )
+        rfi.attachments = [attachment]
+        let job = SyncJob(
+            operation: .uploadAttachment,
+            entityLocalID: attachment.localID,
+            idempotencyKey: "attachment-key",
+            payloadSummary: "Upload photo.jpg",
+            state: .failed
+        )
+        let processor = SyncQueueProcessor(procoreAPIClient: client) { _ in true }
+
+        await processor.syncAttachmentJob(job, rfis: [rfi], isNetworkReachable: false)
+
+        #expect(await client.attachmentRequests().isEmpty)
+        #expect(job.state == .queued)
+        #expect(job.retryCount == 0)
+        #expect(attachment.uploadState == .readyToUpload)
+    }
+
     private func makeProject() -> Project {
         Project(
             procoreProjectID: "P-2184",
@@ -249,6 +339,8 @@ struct SyncQueueProcessorTests {
 
 private actor RecordingProcoreAPIClient: ProcoreAPIClient {
     private var requests: [RFISubmitRequest] = []
+    private var attachmentUploadRequests: [ProcoreAttachmentUploadRequest] = []
+    private var attachmentUploadError: Error?
     private var rfiStatusRequests: [String] = []
     private var rfiNoteRequests: [ProcoreRFINoteRequest] = []
     private var rfiStatusResult = ProcoreRFIStatusResult(
@@ -267,9 +359,17 @@ private actor RecordingProcoreAPIClient: ProcoreAPIClient {
         []
     }
 
-    func submitRFI(_ request: RFISubmitRequest) async throws -> String {
+    func submitRFI(_ request: RFISubmitRequest) async throws -> ProcoreRFICreationResult {
         requests.append(request)
-        return "RFI-777"
+        return ProcoreRFICreationResult(procoreID: "928812", procoreNumber: "RFI-777")
+    }
+
+    func uploadAttachment(_ request: ProcoreAttachmentUploadRequest) async throws -> ProcoreAttachmentUploadResult {
+        attachmentUploadRequests.append(request)
+        if let attachmentUploadError {
+            throw attachmentUploadError
+        }
+        return ProcoreAttachmentUploadResult(procoreAttachmentID: "ATT-777")
     }
 
     func fetchRFIStatus(companyID: String, projectID: String, rfiID: String) async throws -> ProcoreRFIStatusResult {
@@ -283,6 +383,14 @@ private actor RecordingProcoreAPIClient: ProcoreAPIClient {
 
     func submittedRequests() -> [RFISubmitRequest] {
         requests
+    }
+
+    func attachmentRequests() -> [ProcoreAttachmentUploadRequest] {
+        attachmentUploadRequests
+    }
+
+    func setAttachmentUploadError(_ error: Error?) {
+        attachmentUploadError = error
     }
 
     func setStatusResult(_ result: ProcoreRFIStatusResult) {

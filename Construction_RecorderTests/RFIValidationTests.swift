@@ -93,10 +93,11 @@ struct RFIValidationTests {
             companyID: "C-117"
         )
 
-        let firstNumber = try await client.submitRFI(request)
-        let secondNumber = try await client.submitRFI(request)
+        let firstResult = try await client.submitRFI(request)
+        let secondResult = try await client.submitRFI(request)
 
-        #expect(firstNumber == secondNumber)
-        #expect(firstNumber.hasPrefix("RFI-"))
+        #expect(firstResult.procoreID == secondResult.procoreID)
+        #expect(firstResult.procoreNumber == secondResult.procoreNumber)
+        #expect(firstResult.procoreNumber.hasPrefix("RFI-"))
     }
 }

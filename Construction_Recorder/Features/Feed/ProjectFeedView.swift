@@ -77,31 +77,6 @@ private struct CapturePanel: View {
     var body: some View {
         VStack(spacing: ObliSpacing.lg) {
             VoiceButton(isRecording: false, size: 118, action: onCapture)
-
-            VStack(spacing: 6) {
-                Text("Tap to capture")
-                    .font(ObliTypography.title())
-                    .foregroundStyle(ObliColors.slate950)
-
-                Text("Speak what you see. Obli saves the note locally before any sync.")
-                    .font(ObliTypography.body(14))
-                    .foregroundStyle(ObliColors.slate600)
-                    .multilineTextAlignment(.center)
-                    .lineSpacing(3)
-            }
-
-            HStack {
-                Image(systemName: "mic")
-                Text("\"North stair, rebar conflict at grid C4...\"")
-                    .lineLimit(1)
-                Spacer()
-                ObliBadge(title: "RFI", tone: .amber, showsDot: false)
-            }
-            .font(ObliTypography.body(12))
-            .foregroundStyle(ObliColors.slate600)
-            .padding(ObliSpacing.md)
-            .background(ObliColors.slate100)
-            .clipShape(RoundedRectangle(cornerRadius: ObliSpacing.controlRadius))
         }
         .frame(maxWidth: .infinity)
         .padding(ObliSpacing.xl)

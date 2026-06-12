@@ -102,8 +102,8 @@ struct ReviewRFIView: View {
                         )
                         .clipShape(RoundedRectangle(cornerRadius: ObliSpacing.controlRadius))
 
-                        ReviewField(title: "RFI manager", text: $rfi.rfiManager, placeholder: "Select a person", isRequired: true, source: .required)
-                        ReviewField(title: "Assignees", text: $rfi.assignees, placeholder: "Select assignees", isRequired: true, source: .procore)
+                        ReviewField(title: "RFI manager", text: rfiManagerBinding, placeholder: "Select a person", isRequired: true, source: rfi.rfiManagerProcoreID == nil ? .required : .procore)
+                        ReviewField(title: "Assignees", text: assigneesBinding, placeholder: "Select assignees", isRequired: true, source: rfi.assigneeProcoreIDs.isEmpty ? .required : .procore)
                     }
                     .padding(ObliSpacing.lg)
                     .background(ObliColors.amberLight)
@@ -172,6 +172,28 @@ struct ReviewRFIView: View {
             rfi.dueDate ?? Calendar.current.date(byAdding: .day, value: 3, to: Date()) ?? Date()
         } set: { newValue in
             rfi.dueDate = newValue
+        }
+    }
+
+    private var rfiManagerBinding: Binding<String> {
+        Binding {
+            rfi.rfiManager
+        } set: { newValue in
+            if newValue != rfi.rfiManager {
+                rfi.rfiManagerProcoreID = nil
+            }
+            rfi.rfiManager = newValue
+        }
+    }
+
+    private var assigneesBinding: Binding<String> {
+        Binding {
+            rfi.assignees
+        } set: { newValue in
+            if newValue != rfi.assignees {
+                rfi.assigneeProcoreIDs = []
+            }
+            rfi.assignees = newValue
         }
     }
 }

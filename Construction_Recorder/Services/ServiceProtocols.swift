@@ -19,6 +19,16 @@ struct RecordingSession: Sendable {
     let fileURL: URL
 }
 
+struct RecordingMeterLevel: Sendable {
+    let averagePower: Float
+    let peakPower: Float
+
+    var normalized: Double {
+        let clamped = min(0, max(-60, averagePower))
+        return Double((clamped + 60) / 60)
+    }
+}
+
 struct TranscriptionResult: Sendable {
     let transcript: String
     let durationSeconds: Double
@@ -48,6 +58,25 @@ struct ProcoreRFIStatusResult: Sendable {
     let respondedAt: Date?
 }
 
+struct ProcoreRFICreationResult: Sendable {
+    let procoreID: String
+    let procoreNumber: String
+}
+
+struct ProcoreAttachmentUploadRequest: Sendable {
+    let companyID: String
+    let projectID: String
+    let rfiID: String
+    let attachmentLocalID: UUID
+    let fileURL: URL
+    let mimeType: String
+    let idempotencyKey: String
+}
+
+struct ProcoreAttachmentUploadResult: Sendable {
+    let procoreAttachmentID: String
+}
+
 struct ProcoreRFINoteRequest: Sendable {
     let companyID: String
     let projectID: String
@@ -63,6 +92,36 @@ struct SignedInUser: Sendable {
     let procoreCompanyID: String?
 }
 
+struct StoredAuthToken: Codable, Equatable, Sendable {
+    let value: String
+    let expiresAt: Date?
+
+    func isExpired(referenceDate: Date = Date(), leeway: TimeInterval = 60) -> Bool {
+        guard let expiresAt else { return false }
+        return expiresAt <= referenceDate.addingTimeInterval(leeway)
+    }
+}
+
+struct ProcoreOAuthStart: Sendable {
+    let authorizationURL: URL
+    let state: String?
+}
+
+struct AuthSession: Sendable {
+    let user: SignedInUser
+    let expiresAt: Date?
+    let isProcoreConnected: Bool
+}
+
+enum AuthConnectionState: Equatable, Sendable {
+    case signedOut
+    case connecting
+    case connected
+    case disconnected
+    case expired
+    case failed(String)
+}
+
 struct RFISubmitRequest: Sendable {
     let localID: UUID
     let idempotencyKey: String
@@ -71,7 +130,9 @@ struct RFISubmitRequest: Sendable {
     let kind: RFIKind
     let dueDate: Date?
     let rfiManager: String
+    let rfiManagerProcoreID: String?
     let assignees: String
+    let assigneeProcoreIDs: [String]
     let responsibleContractor: String
     let specification: String
     let drawing: String
@@ -93,7 +154,9 @@ struct RFISubmitRequest: Sendable {
         kind: RFIKind = .question,
         dueDate: Date? = nil,
         rfiManager: String = "",
+        rfiManagerProcoreID: String? = nil,
         assignees: String = "",
+        assigneeProcoreIDs: [String] = [],
         responsibleContractor: String = "",
         specification: String = "",
         drawing: String = "",
@@ -114,7 +177,9 @@ struct RFISubmitRequest: Sendable {
         self.kind = kind
         self.dueDate = dueDate
         self.rfiManager = rfiManager
+        self.rfiManagerProcoreID = rfiManagerProcoreID
         self.assignees = assignees
+        self.assigneeProcoreIDs = assigneeProcoreIDs
         self.responsibleContractor = responsibleContractor
         self.specification = specification
         self.drawing = drawing
@@ -143,15 +208,25 @@ struct ProjectExtractionContext: Sendable {
     let defaultRFIManager: String
 }
 
+protocol AuthTokenStore: Sendable {
+    func save(_ token: StoredAuthToken) async throws
+    func load() async throws -> StoredAuthToken?
+    func clear() async throws
+}
+
 protocol AuthService: Sendable {
-    func signIn(displayName: String) async throws -> SignedInUser
+    func startProcoreOAuth() async throws -> ProcoreOAuthStart
+    func completeProcoreOAuth(callbackURL: URL) async throws -> AuthSession
+    func restoreSession() async throws -> AuthSession?
+    func refreshSessionIfNeeded() async throws -> AuthSession?
     func signOut() async
 }
 
 protocol ProcoreAPIClient: Sendable {
     func fetchProjects() async throws -> [ProcoreProjectSummary]
     func fetchDirectory(companyID: String, projectID: String) async throws -> [DirectoryPerson]
-    func submitRFI(_ request: RFISubmitRequest) async throws -> String
+    func submitRFI(_ request: RFISubmitRequest) async throws -> ProcoreRFICreationResult
+    func uploadAttachment(_ request: ProcoreAttachmentUploadRequest) async throws -> ProcoreAttachmentUploadResult
     func fetchRFIStatus(companyID: String, projectID: String, rfiID: String) async throws -> ProcoreRFIStatusResult
     func logRFINote(_ request: ProcoreRFINoteRequest) async throws
 }
@@ -169,7 +244,13 @@ protocol NetworkMonitor: Sendable {
 protocol AudioRecorderService: Sendable {
     func requestMicrophoneAccess() async -> Bool
     func startRecording(projectID: UUID) async throws -> RecordingSession
+    func meterLevelUpdates() async -> AsyncStream<RecordingMeterLevel>
     func stopRecording(session: RecordingSession) async throws -> URL
+}
+
+protocol AudioPlaybackService: Sendable {
+    func play(url: URL) async throws
+    func stop() async
 }
 
 protocol SpeechTranscriptionService: Sendable {

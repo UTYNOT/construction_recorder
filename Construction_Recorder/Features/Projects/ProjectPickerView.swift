@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ProjectPickerView: View {
     var projects: [Project]
+    var refreshErrorMessage: String?
     var onSelect: (Project) -> Void
 
     var body: some View {
@@ -10,6 +11,25 @@ struct ProjectPickerView: View {
 
             ScrollView {
                 VStack(spacing: ObliSpacing.md) {
+                    if let refreshErrorMessage {
+                        ObliCard(accent: ObliColors.cautionYellow) {
+                            VStack(alignment: .leading, spacing: ObliSpacing.sm) {
+                                HStack {
+                                    Image(systemName: "wifi.exclamationmark")
+                                        .foregroundStyle(ObliColors.cautionYellow)
+                                    Text("Project refresh paused")
+                                        .font(ObliTypography.body(14, weight: .semibold))
+                                        .foregroundStyle(ObliColors.slate800)
+                                }
+
+                                Text(refreshErrorMessage)
+                                    .font(ObliTypography.body(13))
+                                    .foregroundStyle(ObliColors.slate600)
+                                    .lineSpacing(3)
+                            }
+                        }
+                    }
+
                     ForEach(projects) { project in
                         Button {
                             onSelect(project)
@@ -42,6 +62,19 @@ struct ProjectPickerView: View {
                                         ObliTag(title: project.role, systemImage: "person.text.rectangle")
                                         ObliTag(title: project.phase, systemImage: "square.grid.3x3")
                                     }
+
+                                    HStack(spacing: ObliSpacing.sm) {
+                                        ObliBadge(
+                                            title: project.isProcoreDestinationReady ? "Procore ready" : "Local only",
+                                            tone: project.isProcoreDestinationReady ? .green : .yellow
+                                        )
+                                        if let companyID = project.procoreCompanyID, let projectID = project.procoreProjectID {
+                                            Text("\(companyID) / \(projectID)")
+                                                .font(ObliTypography.mono(11))
+                                                .foregroundStyle(ObliColors.slate600)
+                                                .lineLimit(1)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -57,5 +90,5 @@ struct ProjectPickerView: View {
 #Preview {
     ProjectPickerView(projects: [
         Project(name: "Mercer Tower", code: "MER-L2", address: "120 Mercer Street", role: "Superintendent", phase: "Level 2 structure", defaultRFIManager: "Nora Kim")
-    ]) { _ in }
+    ], refreshErrorMessage: "Using saved projects until the backend is reachable.") { _ in }
 }

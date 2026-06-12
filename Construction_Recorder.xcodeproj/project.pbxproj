@@ -21,9 +21,22 @@
 		F35F2EE12FDB7DF700C20504 /* Construction_RecorderTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = Construction_RecorderTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		F35F2F002FDB7DF700C20504 /* Exceptions for "Construction_Recorder" folder in "Construction_Recorder" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = F35F2EC02FDB7DF600C20504 /* Construction_Recorder */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		F35F2EC32FDB7DF600C20504 /* Construction_Recorder */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				F35F2F002FDB7DF700C20504 /* Exceptions for "Construction_Recorder" folder in "Construction_Recorder" target */,
+			);
 			path = Construction_Recorder;
 			sourceTree = "<group>";
 		};
@@ -328,16 +341,8 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 3J5CWBM5F7;
 				ENABLE_PREVIEWS = YES;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_NSCameraUsageDescription = "Obli uses the camera to attach jobsite photos to draft RFIs.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Obli records jobsite voice notes so you can create local RFI drafts.";
-				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Obli saves captured RFI photos to your photo library when requested.";
-				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Obli uses selected photos as RFI attachments.";
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Construction_Recorder/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
@@ -364,16 +369,8 @@
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = 3J5CWBM5F7;
 				ENABLE_PREVIEWS = YES;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_NSCameraUsageDescription = "Obli uses the camera to attach jobsite photos to draft RFIs.";
-				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Obli records jobsite voice notes so you can create local RFI drafts.";
-				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Obli saves captured RFI photos to your photo library when requested.";
-				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Obli uses selected photos as RFI attachments.";
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Construction_Recorder/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",

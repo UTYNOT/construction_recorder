@@ -3,7 +3,7 @@ import SwiftUI
 struct RFIDetailView: View {
     enum Action {
         case retrySync
-        case markResponded
+        case refreshStatus
         case markClosed
         case logNote
     }
@@ -180,7 +180,7 @@ struct RFIDetailView: View {
                     case .responded:
                         onAction(.markClosed)
                     case .awaitingResponse, .synced:
-                        onAction(.markResponded)
+                        onAction(.refreshStatus)
                     default:
                         break
                     }
@@ -200,9 +200,9 @@ struct RFIDetailView: View {
         case .readyToSync, .syncFailed: "Retry sync"
         case .syncing: "Syncing..."
         case .responded: "Mark closed"
-        case .awaitingResponse, .synced: "Mark response received"
+        case .awaitingResponse, .synced: "Refresh Procore status"
         case .draft, .inReview: "Awaiting review"
-        default: "Mark response received"
+        default: "Refresh Procore status"
         }
     }
 
@@ -211,8 +211,9 @@ struct RFIDetailView: View {
         case .readyToSync, .syncFailed: "arrow.clockwise"
         case .syncing: "arrow.triangle.2.circlepath"
         case .responded: "checkmark"
+        case .awaitingResponse, .synced: "arrow.triangle.2.circlepath"
         case .draft, .inReview: "doc.text.magnifyingglass"
-        default: "text.bubble"
+        default: "arrow.triangle.2.circlepath"
         }
     }
 

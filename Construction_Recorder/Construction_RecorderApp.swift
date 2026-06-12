@@ -12,7 +12,10 @@ import SwiftData
 struct Construction_RecorderApp: App {
     var sharedModelContainer: ModelContainer = {
         do {
-            return try ModelContainerFactory.makeModelContainer(inMemory: ProcessInfo.processInfo.isRunningTests)
+            return try ModelContainerFactory.makeModelContainer(
+                inMemory: ProcessInfo.processInfo.isObliTestMode,
+                useBackendStore: ProcessInfo.processInfo.isObliBackendEnabled
+            )
         } catch {
             fatalError("Could not create ModelContainer: \(error)")
         }
@@ -23,11 +26,5 @@ struct Construction_RecorderApp: App {
             AppRootView()
         }
         .modelContainer(sharedModelContainer)
-    }
-}
-
-private extension ProcessInfo {
-    var isRunningTests: Bool {
-        environment["XCTestConfigurationFilePath"] != nil
     }
 }

@@ -23,7 +23,15 @@ struct SyncQueueProcessor {
             .sorted { $0.createdAt < $1.createdAt }
 
         for job in createJobs {
-            await syncCreateRFIJob(job, rfis: rfis, isNetworkReachable: isNetworkReachable)
+            await syncCreateRFIJob(job, jobs: jobs, rfis: rfis, isNetworkReachable: isNetworkReachable)
+        }
+
+        let attachmentJobs = jobs
+            .filter { $0.operation == .uploadAttachment && ($0.state == .queued || $0.state == .failed) }
+            .sorted { $0.createdAt < $1.createdAt }
+
+        for job in attachmentJobs {
+            await syncAttachmentJob(job, rfis: rfis, isNetworkReachable: isNetworkReachable)
         }
 
         let noteJobs = jobs
@@ -43,7 +51,7 @@ struct SyncQueueProcessor {
         }
     }
 
-    func syncCreateRFIJob(_ job: SyncJob, rfis: [RFI], isNetworkReachable: Bool) async {
+    func syncCreateRFIJob(_ job: SyncJob, jobs: [SyncJob] = [], rfis: [RFI], isNetworkReachable: Bool) async {
         guard job.operation == .createRFI else { return }
         guard let rfi = rfis.first(where: { $0.localID == job.entityLocalID }) else { return }
         guard rfi.isReadyForSubmit else {
@@ -91,7 +99,9 @@ struct SyncQueueProcessor {
             kind: rfi.kind,
             dueDate: rfi.dueDate,
             rfiManager: rfi.rfiManager,
+            rfiManagerProcoreID: rfi.rfiManagerProcoreID,
             assignees: rfi.assignees,
+            assigneeProcoreIDs: rfi.assigneeProcoreIDs,
             responsibleContractor: rfi.responsibleContractor,
             specification: rfi.specification,
             drawing: rfi.drawing,
@@ -107,23 +117,20 @@ struct SyncQueueProcessor {
         )
 
         do {
-            let procoreNumber = try await procoreAPIClient.submitRFI(request)
+            let creationResult = try await procoreAPIClient.submitRFI(request)
             job.state = .succeeded
             job.lastError = nil
             job.nextRetryAt = nil
             job.updatedAt = now()
-            rfi.procoreNumber = procoreNumber
-            rfi.procoreID = "mock-\(procoreNumber)"
+            rfi.procoreNumber = creationResult.procoreNumber
+            rfi.procoreID = creationResult.procoreID
             rfi.status = .awaitingResponse
             rfi.ballInCourt = rfi.assignees
             rfi.submittedAt = rfi.submittedAt ?? now()
             rfi.updatedAt = now()
             rfi.project?.lastSyncAt = now()
-            for attachment in rfi.attachments {
-                attachment.uploadState = .uploaded
-                attachment.procoreAttachmentID = "mock-\(attachment.localID.uuidString)"
-            }
             _ = save("complete RFI sync")
+            await uploadPendingAttachments(for: rfi, jobs: jobs, isNetworkReachable: isNetworkReachable)
         } catch {
             job.state = .failed
             job.lastError = error.localizedDescription
@@ -192,6 +199,61 @@ struct SyncQueueProcessor {
         }
     }
 
+    func syncAttachmentJob(_ job: SyncJob, rfis: [RFI], isNetworkReachable: Bool) async {
+        guard job.operation == .uploadAttachment else { return }
+        guard let attachmentContext = attachmentContext(for: job, rfis: rfis) else { return }
+        let attachment = attachmentContext.attachment
+        let rfi = attachmentContext.rfi
+
+        if attachment.uploadState == .uploaded, attachment.procoreAttachmentID != nil {
+            job.state = .succeeded
+            job.lastError = nil
+            job.nextRetryAt = nil
+            job.updatedAt = now()
+            _ = save("complete attachment upload")
+            return
+        }
+
+        guard isNetworkReachable else {
+            job.state = .queued
+            job.updatedAt = now()
+            attachment.uploadState = .readyToUpload
+            rfi.updatedAt = now()
+            _ = save("keep attachment queued offline")
+            return
+        }
+
+        guard let companyID = rfi.project?.procoreCompanyID,
+              let projectID = rfi.project?.procoreProjectID else {
+            job.state = .failed
+            job.lastError = "Procore company and project IDs are required before attachments can upload."
+            job.updatedAt = now()
+            attachment.uploadState = .failed
+            rfi.updatedAt = now()
+            _ = save("pause attachment upload without Procore destination")
+            return
+        }
+
+        guard let rfiID = rfi.procoreID ?? rfi.procoreNumber else {
+            job.state = .queued
+            job.lastError = "Waiting for Procore RFI before uploading attachment."
+            job.updatedAt = now()
+            attachment.uploadState = .readyToUpload
+            rfi.updatedAt = now()
+            _ = save("keep attachment queued until RFI syncs")
+            return
+        }
+
+        await uploadAttachment(
+            attachment,
+            rfi: rfi,
+            companyID: companyID,
+            projectID: projectID,
+            rfiID: rfiID,
+            job: job
+        )
+    }
+
     func syncRFINoteJob(_ job: SyncJob, rfis: [RFI], isNetworkReachable: Bool) async {
         guard job.operation == .logRFINote else { return }
         guard let rfi = rfis.first(where: { $0.localID == job.entityLocalID }) else { return }
@@ -252,5 +314,86 @@ struct SyncQueueProcessor {
             rfi.updatedAt = now()
             _ = save("record RFI note sync failure")
         }
+    }
+
+    private func uploadPendingAttachments(for rfi: RFI, jobs: [SyncJob], isNetworkReachable: Bool) async {
+        guard isNetworkReachable else { return }
+        guard let companyID = rfi.project?.procoreCompanyID,
+              let projectID = rfi.project?.procoreProjectID,
+              let rfiID = rfi.procoreID ?? rfi.procoreNumber else {
+            return
+        }
+
+        let pendingAttachments = rfi.attachments.filter { attachment in
+            attachment.uploadState != .uploaded && attachment.procoreAttachmentID == nil
+        }
+
+        for attachment in pendingAttachments {
+            await uploadAttachment(
+                attachment,
+                rfi: rfi,
+                companyID: companyID,
+                projectID: projectID,
+                rfiID: rfiID,
+                job: jobs.first { $0.operation == .uploadAttachment && $0.entityLocalID == attachment.localID }
+            )
+        }
+    }
+
+    private func uploadAttachment(
+        _ attachment: Attachment,
+        rfi: RFI,
+        companyID: String,
+        projectID: String,
+        rfiID: String,
+        job: SyncJob?
+    ) async {
+        job?.state = .running
+        job?.retryCount += 1
+        job?.lastError = nil
+        job?.updatedAt = now()
+        attachment.uploadState = .uploading
+        rfi.updatedAt = now()
+        _ = save("start attachment upload")
+
+        let request = ProcoreAttachmentUploadRequest(
+            companyID: companyID,
+            projectID: projectID,
+            rfiID: rfiID,
+            attachmentLocalID: attachment.localID,
+            fileURL: URL(fileURLWithPath: attachment.localFilePath),
+            mimeType: attachment.mimeType,
+            idempotencyKey: "\(rfi.idempotencyKey)-attachment-\(attachment.localID.uuidString)"
+        )
+
+        do {
+            let result = try await procoreAPIClient.uploadAttachment(request)
+            job?.state = .succeeded
+            job?.lastError = nil
+            job?.nextRetryAt = nil
+            job?.updatedAt = now()
+            attachment.uploadState = .uploaded
+            attachment.procoreAttachmentID = result.procoreAttachmentID
+            rfi.updatedAt = now()
+            rfi.project?.lastSyncAt = now()
+            _ = save("complete attachment upload")
+        } catch {
+            job?.state = .failed
+            job?.lastError = error.localizedDescription
+            job?.nextRetryAt = Calendar.current.date(byAdding: .minute, value: min(30, max(5, (job?.retryCount ?? 1) * 5)), to: now())
+            job?.updatedAt = now()
+            attachment.uploadState = .failed
+            rfi.updatedAt = now()
+            _ = save("record attachment upload failure")
+        }
+    }
+
+    private func attachmentContext(for job: SyncJob, rfis: [RFI]) -> (attachment: Attachment, rfi: RFI)? {
+        for rfi in rfis {
+            if let attachment = rfi.attachments.first(where: { $0.localID == job.entityLocalID }) {
+                return (attachment, rfi)
+            }
+        }
+        return nil
     }
 }

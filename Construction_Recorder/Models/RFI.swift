@@ -13,7 +13,9 @@ final class RFI: Identifiable {
     var statusRawValue: String
     var dueDate: Date?
     var rfiManager: String
+    var rfiManagerProcoreID: String?
     var assignees: String
+    var assigneeProcoreIDsRawValue: String
     var responsibleContractor: String
     var specification: String
     var drawing: String
@@ -50,6 +52,21 @@ final class RFI: Identifiable {
     var status: RFIStatus {
         get { RFIStatus(rawValue: statusRawValue) ?? .draft }
         set { statusRawValue = newValue.rawValue }
+    }
+
+    var assigneeProcoreIDs: [String] {
+        get {
+            assigneeProcoreIDsRawValue
+                .split(separator: ",")
+                .map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+        }
+        set {
+            assigneeProcoreIDsRawValue = newValue
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+                .joined(separator: ",")
+        }
     }
 
     var isReadyForSubmit: Bool {
@@ -98,7 +115,9 @@ final class RFI: Identifiable {
         status: RFIStatus,
         dueDate: Date? = nil,
         rfiManager: String = "",
+        rfiManagerProcoreID: String? = nil,
         assignees: String = "",
+        assigneeProcoreIDs: [String] = [],
         responsibleContractor: String = "",
         specification: String = "",
         drawing: String = "",
@@ -132,7 +151,12 @@ final class RFI: Identifiable {
         self.statusRawValue = status.rawValue
         self.dueDate = dueDate
         self.rfiManager = rfiManager
+        self.rfiManagerProcoreID = rfiManagerProcoreID
         self.assignees = assignees
+        self.assigneeProcoreIDsRawValue = assigneeProcoreIDs
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: ",")
         self.responsibleContractor = responsibleContractor
         self.specification = specification
         self.drawing = drawing

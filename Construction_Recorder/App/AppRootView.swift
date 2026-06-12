@@ -14,6 +14,8 @@ struct AppRootView: View {
     @State private var isNetworkReachable = true
     @State private var submittingRFILocalIDs: Set<UUID> = []
     @State private var noteReturnRoute: AppRoute?
+    @State private var projectRefreshErrorMessage: String?
+    @State private var voiceNoteMessage: String?
 
     private var selectedProject: Project? {
         if let selectedProjectID = environment.selectedProjectID {
@@ -28,11 +30,14 @@ struct AppRootView: View {
             Group {
                 switch router.route {
                 case .login:
-                    LoginView { user in
-                        handleSignedInUser(user)
-                    }
+                    LoginView(
+                        authService: environment.authService,
+                        onOAuthStarted: handleOAuthStarted,
+                        onSignIn: handleSignedInSession,
+                        onAuthFailed: handleAuthFailed
+                    )
                 case .projectPicker:
-                    ProjectPickerView(projects: projects) { project in
+                    ProjectPickerView(projects: projects, refreshErrorMessage: projectRefreshErrorMessage) { project in
                         environment.selectedProjectID = project.localID
                         storedSelectedProjectID = project.localID.uuidString
                         router.showFeed()
@@ -51,7 +56,12 @@ struct AppRootView: View {
                         handleRecordingResult(result, project: project)
                     }
                 case .voiceNoteEdit(let voiceNote):
-                    VoiceNoteEditView(voiceNote: voiceNote, attachmentStore: environment.attachmentStore) { action in
+                    VoiceNoteEditView(
+                        voiceNote: voiceNote,
+                        attachmentStore: environment.attachmentStore,
+                        audioPlaybackService: environment.audioPlaybackService,
+                        statusMessage: voiceNoteMessage
+                    ) { action in
                         handleVoiceNoteEditAction(action, voiceNote: voiceNote)
                     }
                 case .review(let rfi):
@@ -91,7 +101,17 @@ struct AppRootView: View {
                         router.route = returnRoute
                     }
                 case .settings:
-                    SettingsView(user: environment.currentUser) {
+                    SettingsView(
+                        user: environment.currentUser,
+                        authState: environment.authConnectionState,
+                        sessionExpiresAt: environment.authSessionExpiresAt,
+                        onReconnect: {
+                            router.route = .login
+                        },
+                        onSignOut: {
+                            signOut()
+                        }
+                    ) {
                         router.showFeed()
                     }
                 }
@@ -104,11 +124,22 @@ struct AppRootView: View {
             Text(persistenceErrorMessage ?? "Obli could not save the latest local change.")
         }
         .task {
-            SeedData.ensureSeeded(in: modelContext, existingProjectCount: projects.count)
-            restoreSessionIfPossible()
+            logRuntimeMode()
+            SeedData.ensureSeeded(
+                in: modelContext,
+                existingProjectCount: projects.count,
+                includeDemoRecords: !environment.config.backendEnabled
+            )
+            SeedData.removeDemoRecordsIfNeeded(in: modelContext, backendModeEnabled: environment.config.backendEnabled)
+            await restoreSessionIfPossible()
             await refreshNetworkState()
             await drainSyncQueueIfReachable()
             await observeNetworkReachability()
+        }
+        .onOpenURL { url in
+            Task {
+                await completeProcoreOAuth(callbackURL: url)
+            }
         }
     }
 
@@ -127,6 +158,19 @@ struct AppRootView: View {
     private func createRFIJobs(for rfi: RFI) -> [SyncJob] {
         syncJobs(for: rfi)
             .filter { $0.operation == .createRFI }
+    }
+
+    private func actionableSyncJob(for rfi: RFI) -> SyncJob? {
+        let jobs = syncJobs(for: rfi)
+        let priority: [SyncOperation] = [.createRFI, .uploadAttachment, .logRFINote, .fetchStatus]
+
+        for operation in priority {
+            if let job = jobs.first(where: { $0.operation == operation && ($0.state == .failed || $0.state == .queued || $0.state == .conflict) }) {
+                return job
+            }
+        }
+
+        return jobs.first { $0.state == .running } ?? jobs.first
     }
 
     private func syncState(for project: Project, rfis: [RFI]) -> SyncStrip.State {
@@ -168,7 +212,7 @@ struct AppRootView: View {
     }
 
     private func syncCreateRFIJob(_ job: SyncJob) async {
-        await syncQueueProcessor.syncCreateRFIJob(job, rfis: rfis, isNetworkReachable: isNetworkReachable)
+        await syncQueueProcessor.syncCreateRFIJob(job, jobs: syncJobRecords, rfis: rfis, isNetworkReachable: isNetworkReachable)
     }
 
     private func syncRFINoteJob(_ job: SyncJob) async {
@@ -178,6 +222,7 @@ struct AppRootView: View {
     private func handleFeedAction(_ action: ProjectFeedView.Action, project: Project) {
         switch action {
         case .startRecording:
+            voiceNoteMessage = nil
             router.route = .recording(project)
         case .openRFI(let rfi):
             if rfi.status == .draft {
@@ -192,26 +237,105 @@ struct AppRootView: View {
         }
     }
 
-    private func handleSignedInUser(_ user: UserAccount) {
-        if let existingUser = userAccounts.first(where: { $0.email == user.email }) {
-            existingUser.displayName = user.displayName
-            existingUser.procoreUserID = user.procoreUserID
-            existingUser.procoreCompanyID = user.procoreCompanyID
-            existingUser.updatedAt = Date()
-            environment.currentUser = existingUser
-        } else {
-            modelContext.insert(user)
-            environment.currentUser = user
-        }
+    private func handleOAuthStarted(_ start: ProcoreOAuthStart) {
+        environment.authConnectionState = .connecting
+        _ = start.state
+    }
+
+    private func handleSignedInSession(_ session: AuthSession) {
+        upsertSignedInUser(session)
+        environment.authConnectionState = session.isProcoreConnected ? .connected : .disconnected
+        environment.authSessionExpiresAt = session.expiresAt
 
         if saveContext("save signed-in user") {
+            Task {
+                await refreshProcoreProjects()
+            }
             router.showProjectPicker()
         }
     }
 
-    private func restoreSessionIfPossible() {
-        if environment.currentUser == nil {
-            environment.currentUser = userAccounts.first
+    private func handleAuthFailed(_ message: String) {
+        environment.authConnectionState = .failed(message)
+        if let currentUser = environment.currentUser {
+            currentUser.lastAuthError = message
+            currentUser.procoreConnectionState = "Login error"
+            currentUser.updatedAt = Date()
+            _ = saveContext("save auth failure")
+        }
+    }
+
+    private func signOut() {
+        Task {
+            await environment.authService.signOut()
+            environment.currentUser = nil
+            environment.selectedProjectID = nil
+            environment.authConnectionState = .signedOut
+            environment.authSessionExpiresAt = nil
+            storedSelectedProjectID = ""
+            router.route = .login
+        }
+    }
+
+    private func completeProcoreOAuth(callbackURL: URL) async {
+        environment.authConnectionState = .connecting
+        do {
+            let session = try await environment.authService.completeProcoreOAuth(callbackURL: callbackURL)
+            handleSignedInSession(session)
+        } catch {
+            handleAuthFailed(error.localizedDescription)
+        }
+    }
+
+    private func upsertSignedInUser(_ session: AuthSession) {
+        let signedInUser = session.user
+        if let existingUser = userAccounts.first(where: { $0.email == signedInUser.email }) {
+            existingUser.authProvider = "Procore"
+            existingUser.displayName = signedInUser.displayName
+            existingUser.procoreUserID = signedInUser.procoreUserID
+            existingUser.procoreCompanyID = signedInUser.procoreCompanyID
+            existingUser.procoreConnectionState = session.isProcoreConnected ? "Connected" : "Disconnected"
+            existingUser.sessionExpiresAt = session.expiresAt
+            existingUser.lastAuthError = nil
+            existingUser.updatedAt = Date()
+            environment.currentUser = existingUser
+        } else {
+            let user = UserAccount(
+                authProvider: "Procore",
+                displayName: signedInUser.displayName,
+                email: signedInUser.email,
+                procoreUserID: signedInUser.procoreUserID,
+                procoreCompanyID: signedInUser.procoreCompanyID,
+                procoreConnectionState: session.isProcoreConnected ? "Connected" : "Disconnected",
+                sessionExpiresAt: session.expiresAt
+            )
+            modelContext.insert(user)
+            environment.currentUser = user
+        }
+    }
+
+    private func restoreSessionIfPossible() async {
+        if !environment.config.procoreEnabled {
+            await restoreLocalMockSession()
+            return
+        }
+
+        do {
+            if let session = try await environment.authService.restoreSession() {
+                upsertSignedInUser(session)
+                environment.authConnectionState = session.isProcoreConnected ? .connected : .disconnected
+                environment.authSessionExpiresAt = session.expiresAt
+                _ = saveContext("restore signed-in user")
+                await refreshProcoreProjects()
+            } else if environment.currentUser == nil {
+                environment.currentUser = userAccounts.first
+                environment.authConnectionState = environment.currentUser == nil ? .signedOut : .expired
+            }
+        } catch {
+            handleAuthFailed(error.localizedDescription)
+            if environment.currentUser == nil {
+                environment.currentUser = userAccounts.first
+            }
         }
 
         if environment.selectedProjectID == nil,
@@ -232,17 +356,71 @@ struct AppRootView: View {
         }
     }
 
+    private func restoreLocalMockSession() async {
+        do {
+            if let session = try await environment.authService.restoreSession() {
+                upsertSignedInUser(session)
+                environment.authConnectionState = .connected
+                environment.authSessionExpiresAt = session.expiresAt
+                _ = saveContext("restore local mock user")
+                await refreshProcoreProjects()
+            } else {
+                environment.currentUser = userAccounts.first
+            }
+        } catch {
+            environment.currentUser = userAccounts.first
+        }
+
+        if environment.selectedProjectID == nil,
+           let storedID = UUID(uuidString: storedSelectedProjectID),
+           projects.contains(where: { $0.localID == storedID }) {
+            environment.selectedProjectID = storedID
+        }
+
+        if environment.selectedProjectID != nil {
+            router.showFeed()
+        } else {
+            router.showProjectPicker()
+        }
+    }
+
+    private func refreshProcoreProjects() async {
+        guard environment.authConnectionState == .connected else { return }
+
+        do {
+            let summaries = try await environment.procoreAPIClient.fetchProjects()
+            guard !summaries.isEmpty else {
+                projectRefreshErrorMessage = "No Procore projects were returned for this account."
+                return
+            }
+            let syncedProjects = ProjectSyncCoordinator.upsertProjects(summaries, existingProjects: projects, in: modelContext)
+            projectRefreshErrorMessage = nil
+
+            if environment.selectedProjectID == nil,
+               let storedID = UUID(uuidString: storedSelectedProjectID),
+               syncedProjects.contains(where: { $0.localID == storedID }) {
+                environment.selectedProjectID = storedID
+            }
+
+            _ = saveContext("refresh Procore projects")
+        } catch {
+            projectRefreshErrorMessage = error.localizedDescription
+        }
+    }
+
     private func handleRecordingResult(_ result: RecordingView.Result, project: Project) {
         switch result {
         case .cancel:
             router.showFeed()
-        case .saved(let transcript, let durationSeconds, let audioPath):
+        case .saved(let transcript, let durationSeconds, let audioPath, let waveformSamples):
+            voiceNoteMessage = nil
             let note = VoiceNote(
                 createdBy: environment.currentUser?.displayName ?? "Sam Carter",
                 durationSeconds: durationSeconds,
                 localAudioPath: audioPath,
                 transcript: transcript,
                 state: .savedLocally,
+                waveformSamples: waveformSamples,
                 project: project
             )
             let segment = VoiceSegment(
@@ -250,6 +428,7 @@ struct AppRootView: View {
                 durationSeconds: durationSeconds,
                 localAudioPath: audioPath,
                 transcript: transcript,
+                waveformSamples: waveformSamples,
                 voiceNote: note
             )
 
@@ -267,9 +446,11 @@ struct AppRootView: View {
     }
 
     private func transcribeVoiceNote(_ voiceNote: VoiceNote) async {
+        voiceNoteMessage = nil
         guard let localAudioPath = voiceNote.localAudioPath, !localAudioPath.isEmpty else {
             voiceNote.state = .savedLocally
             voiceNote.updatedAt = Date()
+            voiceNoteMessage = "No saved audio file was found for this note."
             _ = saveContext("skip voice note transcription without audio")
             return
         }
@@ -284,10 +465,12 @@ struct AppRootView: View {
             voiceNote.durationSeconds = result.durationSeconds > 0 ? result.durationSeconds : voiceNote.durationSeconds
             voiceNote.state = result.transcript.isEmpty ? .savedLocally : .draft
             voiceNote.updatedAt = Date()
+            voiceNoteMessage = result.transcript.isEmpty ? "OpenAI returned an empty transcript. Try recording again closer to the source." : nil
             _ = saveContext("save backend transcription")
         } catch {
             voiceNote.state = .savedLocally
             voiceNote.updatedAt = Date()
+            voiceNoteMessage = "Transcription failed: \(error.localizedDescription)"
             _ = saveContext("keep voice note after transcription failure")
         }
     }
@@ -312,15 +495,25 @@ struct AppRootView: View {
             saveContext("attach photo")
         case .continueToReview:
             guard let project = voiceNote.project else { return }
+            voiceNoteMessage = nil
             Task {
+                let directoryDefaults = await procoreDirectoryDefaults(for: project)
                 let context = ProjectExtractionContext(
                     projectName: project.name,
                     projectCode: project.code,
-                    defaultRFIManager: project.defaultRFIManager
+                    defaultRFIManager: directoryDefaults.rfiManager.isEmpty ? project.defaultRFIManager : directoryDefaults.rfiManager
                 )
                 let extractedFields = (try? await environment.extractionService.extractFields(from: voiceNote.transcript, project: context)) ?? []
+                guard RFIContentGate.isReviewable(transcript: voiceNote.transcript, fields: extractedFields) else {
+                    voiceNote.state = .savedLocally
+                    voiceNote.updatedAt = Date()
+                    voiceNoteMessage = "Obli did not find enough RFI detail in this note. Keep it as a voice note or edit the transcript with the issue and question."
+                    isNetworkReachable = await environment.networkMonitor.isReachable
+                    _ = saveContext("keep non-rfi voice note")
+                    return
+                }
                 let procoreContext = try? await environment.contextService.retrieveContext(for: voiceNote.transcript, project: context)
-                let rfi = makeDraftRFI(from: voiceNote, project: project, extractedFields: extractedFields)
+                let rfi = makeDraftRFI(from: voiceNote, project: project, extractedFields: extractedFields, directoryDefaults: directoryDefaults)
                 if let procoreContext {
                     rfi.aiContextSummary = procoreContext.summary
                     rfi.aiContextSource = procoreContext.sourceLabel
@@ -333,9 +526,23 @@ struct AppRootView: View {
                 voiceNote.associatedRFILocalID = rfi.localID
                 voiceNote.updatedAt = Date()
                 if saveContext("save extracted RFI draft") {
+                    voiceNoteMessage = nil
                     router.route = .review(rfi)
                 }
             }
+        }
+    }
+
+    private func procoreDirectoryDefaults(for project: Project) async -> ProcoreDirectoryDefaults {
+        guard let companyID = project.procoreCompanyID, let projectID = project.procoreProjectID else {
+            return ProcoreDirectoryDefaults(rfiManager: project.defaultRFIManager, assignees: "")
+        }
+
+        do {
+            let people = try await environment.procoreAPIClient.fetchDirectory(companyID: companyID, projectID: projectID)
+            return ProcoreDirectoryDefaultResolver.resolve(from: people, fallbackRFIManager: project.defaultRFIManager)
+        } catch {
+            return ProcoreDirectoryDefaults(rfiManager: project.defaultRFIManager, assignees: "")
         }
     }
 
@@ -417,7 +624,9 @@ struct AppRootView: View {
                 kind: rfi.kind,
                 dueDate: rfi.dueDate,
                 rfiManager: rfi.rfiManager,
+                rfiManagerProcoreID: rfi.rfiManagerProcoreID,
                 assignees: rfi.assignees,
+                assigneeProcoreIDs: rfi.assigneeProcoreIDs,
                 responsibleContractor: rfi.responsibleContractor,
                 specification: rfi.specification,
                 drawing: rfi.drawing,
@@ -445,10 +654,30 @@ struct AppRootView: View {
                     payloadSummary: syncPayloadSummary(for: rfi)
                 )
                 modelContext.insert(job)
+                for attachment in rfi.attachments where attachment.uploadState != .uploaded {
+                    attachment.uploadState = .readyToUpload
+                    let attachmentJob = SyncJob(
+                        operation: .uploadAttachment,
+                        entityLocalID: attachment.localID,
+                        idempotencyKey: "\(rfi.idempotencyKey)-attachment-\(attachment.localID.uuidString)",
+                        payloadSummary: "Upload \(URL(fileURLWithPath: attachment.localFilePath).lastPathComponent)"
+                    )
+                    modelContext.insert(attachmentJob)
+                }
+                let statusJob = SyncJob(
+                    operation: .fetchStatus,
+                    entityLocalID: rfi.localID,
+                    idempotencyKey: "\(rfi.idempotencyKey)-status",
+                    payloadSummary: "Fetch Procore status for \(rfi.subject)"
+                )
+                modelContext.insert(statusJob)
                 if saveContext("queue RFI sync") {
                     router.route = .detail(rfi)
                     await refreshNetworkState()
                     await syncCreateRFIJob(job)
+                    if rfi.procoreID != nil || rfi.procoreNumber != nil {
+                        await syncQueueProcessor.syncRFIStatusJob(statusJob, rfis: rfis, isNetworkReachable: isNetworkReachable)
+                    }
                 }
             } catch {
                 rfi.status = .syncFailed
@@ -472,32 +701,52 @@ struct AppRootView: View {
         case .retrySync:
             Task {
                 await refreshNetworkState()
-                if let job = syncJobs(for: rfi).first {
-                    if job.operation == .fetchStatus {
-                        await syncQueueProcessor.syncRFIStatusJob(job, rfis: rfis, isNetworkReachable: isNetworkReachable)
-                    } else if job.operation == .logRFINote {
-                        await syncRFINoteJob(job)
-                    } else {
-                        await syncCreateRFIJob(job)
-                    }
+                if let job = actionableSyncJob(for: rfi) {
+                    await syncJob(job)
                 }
             }
         case .logNote:
             noteReturnRoute = .detail(rfi)
             router.route = .logNote(rfi)
-        case .markResponded:
-            guard rfi.status == .awaitingResponse || rfi.status == .synced else { return }
-            rfi.status = .responded
-            rfi.responseText = rfi.responseText.isEmpty ? "Proceed by adjusting the rebar around the embed plate per S-204 Rev 3. Notify the structural engineer before the pour if field dimensions differ." : rfi.responseText
-            rfi.responseAuthor = rfi.responseAuthor.isEmpty ? "Elena Voss · Structural engineer" : rfi.responseAuthor
-            rfi.respondedAt = Date()
-            rfi.updatedAt = Date()
-            saveContext("mark RFI response received")
+        case .refreshStatus:
+            Task {
+                await refreshNetworkState()
+                let job = statusJob(for: rfi)
+                await syncQueueProcessor.syncRFIStatusJob(job, rfis: rfis, isNetworkReachable: isNetworkReachable)
+            }
         case .markClosed:
             rfi.status = .closed
             rfi.updatedAt = Date()
             saveContext("mark RFI closed")
         }
+    }
+
+    private func syncJob(_ job: SyncJob) async {
+        if job.operation == .fetchStatus {
+            await syncQueueProcessor.syncRFIStatusJob(job, rfis: rfis, isNetworkReachable: isNetworkReachable)
+        } else if job.operation == .uploadAttachment {
+            await syncQueueProcessor.syncAttachmentJob(job, rfis: rfis, isNetworkReachable: isNetworkReachable)
+        } else if job.operation == .logRFINote {
+            await syncRFINoteJob(job)
+        } else {
+            await syncCreateRFIJob(job)
+        }
+    }
+
+    private func statusJob(for rfi: RFI) -> SyncJob {
+        if let existingJob = syncJobs(for: rfi).first(where: { $0.operation == .fetchStatus && ($0.state == .queued || $0.state == .failed) }) {
+            return existingJob
+        }
+
+        let job = SyncJob(
+            operation: .fetchStatus,
+            entityLocalID: rfi.localID,
+            idempotencyKey: "\(rfi.idempotencyKey)-status-\(UUID().uuidString)",
+            payloadSummary: "Fetch Procore status for \(rfi.procoreNumber ?? rfi.subject)"
+        )
+        modelContext.insert(job)
+        _ = saveContext("queue RFI status sync")
+        return job
     }
 
     private func queueRFINoteSync(for rfi: RFI) {
@@ -519,24 +768,37 @@ struct AppRootView: View {
         }
     }
 
-    private func makeDraftRFI(from voiceNote: VoiceNote, project: Project, extractedFields: [ExtractedRFIField]) -> RFI {
+    private func makeDraftRFI(
+        from voiceNote: VoiceNote,
+        project: Project,
+        extractedFields: [ExtractedRFIField],
+        directoryDefaults: ProcoreDirectoryDefaults = ProcoreDirectoryDefaults()
+    ) -> RFI {
         func fieldValue(_ key: String, fallback: String = "") -> String {
-            extractedFields.first { $0.key == key }?.value ?? fallback
+            let value = extractedFields.first { $0.key == key }?.value ?? ""
+            return value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? fallback : value
         }
+
+        let rfiManager = fieldValue("rfiManager", fallback: directoryDefaults.rfiManager)
+        let assignees = fieldValue("assignees", fallback: directoryDefaults.assignees)
+        let rfiManagerProcoreID = rfiManager == directoryDefaults.rfiManager ? directoryDefaults.rfiManagerID : nil
+        let assigneeProcoreIDs = assignees == directoryDefaults.assignees ? directoryDefaults.assigneeIDs : []
 
         let rfi = RFI(
             subject: fieldValue("subject", fallback: "Rebar conflict at north stair landing"),
             question: fieldValue("question", fallback: "Please confirm whether the rebar or embed plate should be adjusted before the pour."),
             status: .draft,
             dueDate: Calendar.current.date(byAdding: .day, value: 3, to: Date()),
-            rfiManager: fieldValue("rfiManager"),
-            assignees: fieldValue("assignees", fallback: "Elena Voss"),
-            responsibleContractor: fieldValue("responsibleContractor", fallback: "Northline Concrete"),
-            specification: fieldValue("specification", fallback: "03 30 00"),
-            drawing: fieldValue("drawing", fallback: "S-204 Rev 3"),
-            location: fieldValue("location", fallback: "Grid C4 / L2"),
-            costImpact: fieldValue("costImpact", fallback: "Unknown"),
-            scheduleImpact: fieldValue("scheduleImpact", fallback: "Potential pour delay"),
+            rfiManager: rfiManager,
+            rfiManagerProcoreID: rfiManagerProcoreID,
+            assignees: assignees,
+            assigneeProcoreIDs: assigneeProcoreIDs,
+            responsibleContractor: fieldValue("responsibleContractor"),
+            specification: fieldValue("specification"),
+            drawing: fieldValue("drawing"),
+            location: fieldValue("location"),
+            costImpact: fieldValue("costImpact"),
+            scheduleImpact: fieldValue("scheduleImpact"),
             project: project,
             attachments: voiceNote.attachments
         )
@@ -568,7 +830,7 @@ struct AppRootView: View {
                     key: fallback.0,
                     label: fallback.1,
                     value: fallback.2,
-                    source: fallback.2.isEmpty ? .required : .obli,
+                    source: requiredFallbackSource(for: fallback.0, value: fallback.2, directoryDefaults: directoryDefaults),
                     confidence: fallback.2.isEmpty ? 0 : 0.72,
                     isRequired: true,
                     rfi: rfi
@@ -579,6 +841,21 @@ struct AppRootView: View {
         rfi.fields = fields
         voiceNote.attachments.forEach { $0.rfi = rfi }
         return rfi
+    }
+
+    private func requiredFallbackSource(
+        for key: String,
+        value: String,
+        directoryDefaults: ProcoreDirectoryDefaults
+    ) -> RFIFieldSource {
+        guard !value.isEmpty else { return .required }
+        if key == "rfiManager", value == directoryDefaults.rfiManager {
+            return .procore
+        }
+        if key == "assignees", value == directoryDefaults.assignees {
+            return .procore
+        }
+        return .obli
     }
 
     private func syncPayloadSummary(for rfi: RFI) -> String {
@@ -603,6 +880,12 @@ struct AppRootView: View {
                 persistenceErrorMessage = nil
             }
         }
+    }
+
+    private func logRuntimeMode() {
+        #if DEBUG
+        print("Obli runtime: backendEnabled=\(environment.config.backendEnabled), procoreEnabled=\(environment.config.procoreEnabled), apiBaseURL=\(environment.config.apiBaseURL.absoluteString)")
+        #endif
     }
 
     @discardableResult
