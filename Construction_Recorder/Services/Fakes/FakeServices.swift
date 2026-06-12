@@ -46,6 +46,8 @@ struct FakeProcoreAPIClient: ProcoreAPIClient {
             respondedAt: Date()
         )
     }
+
+    func logRFINote(_ request: ProcoreRFINoteRequest) async throws {}
 }
 
 struct FakeSyncService: SyncService {

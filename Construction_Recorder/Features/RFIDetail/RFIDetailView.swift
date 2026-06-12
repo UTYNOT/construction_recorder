@@ -5,6 +5,7 @@ struct RFIDetailView: View {
         case retrySync
         case markResponded
         case markClosed
+        case logNote
     }
 
     var rfi: RFI
@@ -165,8 +166,13 @@ struct RFIDetailView: View {
                 .padding(ObliSpacing.lg)
             }
 
-            HStack(spacing: ObliSpacing.md) {
-                ObliButton(title: "Open in Procore", systemImage: "link", variant: .secondary) {}
+            VStack(spacing: ObliSpacing.sm) {
+                HStack(spacing: ObliSpacing.md) {
+                    ObliButton(title: "Open in Procore", systemImage: "link", variant: .secondary) {}
+                    ObliButton(title: "Log note", systemImage: "square.and.pencil", variant: .secondary) {
+                        onAction(.logNote)
+                    }
+                }
                 ObliButton(title: primaryActionTitle, systemImage: primaryActionIcon, isDisabled: primaryActionIsDisabled) {
                     switch rfi.status {
                     case .readyToSync, .syncFailed:

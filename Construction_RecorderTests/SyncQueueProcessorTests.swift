@@ -152,6 +152,62 @@ struct SyncQueueProcessorTests {
         #expect(saveActions.contains("complete RFI status sync"))
     }
 
+    @Test func noteJobLogsFieldNoteToProcore() async throws {
+        let client = RecordingProcoreAPIClient()
+        let project = makeProject()
+        let rfi = makeReadyRFI(project: project)
+        rfi.status = .awaitingResponse
+        rfi.procoreID = "928812"
+        rfi.loggedNote = "AI context missed the revised embed detail."
+        let job = SyncJob(
+            operation: .logRFINote,
+            entityLocalID: rfi.localID,
+            idempotencyKey: "note-key",
+            payloadSummary: "Sync RFI note"
+        )
+        var saveActions: [String] = []
+        let processor = SyncQueueProcessor(procoreAPIClient: client) { action in
+            saveActions.append(action)
+            return true
+        }
+
+        await processor.syncRFINoteJob(job, rfis: [rfi], isNetworkReachable: true)
+
+        let requests = await client.noteRequests()
+        #expect(requests.count == 1)
+        #expect(requests.first?.companyID == "C-117")
+        #expect(requests.first?.projectID == "P-2184")
+        #expect(requests.first?.rfiID == "928812")
+        #expect(requests.first?.note == "AI context missed the revised embed detail.")
+        #expect(requests.first?.idempotencyKey == "note-key")
+        #expect(job.state == .succeeded)
+        #expect(job.retryCount == 1)
+        #expect(job.lastError == nil)
+        #expect(project.lastSyncAt != nil)
+        #expect(saveActions.contains("complete RFI note sync"))
+    }
+
+    @Test func offlineNoteJobStaysQueued() async throws {
+        let client = RecordingProcoreAPIClient()
+        let rfi = makeReadyRFI(project: makeProject())
+        rfi.procoreID = "928812"
+        rfi.loggedNote = "Log this later."
+        let job = SyncJob(
+            operation: .logRFINote,
+            entityLocalID: rfi.localID,
+            idempotencyKey: "note-key",
+            payloadSummary: "Sync RFI note",
+            state: .failed
+        )
+        let processor = SyncQueueProcessor(procoreAPIClient: client) { _ in true }
+
+        await processor.syncRFINoteJob(job, rfis: [rfi], isNetworkReachable: false)
+
+        #expect(await client.noteRequests().isEmpty)
+        #expect(job.state == .queued)
+        #expect(job.retryCount == 0)
+    }
+
     private func makeProject() -> Project {
         Project(
             procoreProjectID: "P-2184",
@@ -194,6 +250,7 @@ struct SyncQueueProcessorTests {
 private actor RecordingProcoreAPIClient: ProcoreAPIClient {
     private var requests: [RFISubmitRequest] = []
     private var rfiStatusRequests: [String] = []
+    private var rfiNoteRequests: [ProcoreRFINoteRequest] = []
     private var rfiStatusResult = ProcoreRFIStatusResult(
         status: .awaitingResponse,
         ballInCourt: "Elena Voss",
@@ -220,6 +277,10 @@ private actor RecordingProcoreAPIClient: ProcoreAPIClient {
         return rfiStatusResult
     }
 
+    func logRFINote(_ request: ProcoreRFINoteRequest) async throws {
+        rfiNoteRequests.append(request)
+    }
+
     func submittedRequests() -> [RFISubmitRequest] {
         requests
     }
@@ -230,5 +291,9 @@ private actor RecordingProcoreAPIClient: ProcoreAPIClient {
 
     func statusRequests() -> [String] {
         rfiStatusRequests
+    }
+
+    func noteRequests() -> [ProcoreRFINoteRequest] {
+        rfiNoteRequests
     }
 }

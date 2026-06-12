@@ -63,6 +63,7 @@ enum SyncOperation: String, CaseIterable, Codable, Identifiable {
     case uploadAttachment = "Upload attachment"
     case syncTranscript = "Sync transcript"
     case fetchStatus = "Fetch status"
+    case logRFINote = "Log RFI note"
 
     var id: String { rawValue }
 }

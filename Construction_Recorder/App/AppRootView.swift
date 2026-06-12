@@ -13,6 +13,7 @@ struct AppRootView: View {
     @State private var persistenceErrorMessage: String?
     @State private var isNetworkReachable = true
     @State private var submittingRFILocalIDs: Set<UUID> = []
+    @State private var noteReturnRoute: AppRoute?
 
     private var selectedProject: Project? {
         if let selectedProjectID = environment.selectedProjectID {
@@ -72,15 +73,22 @@ struct AppRootView: View {
                         router.showFeed()
                     }
                 case .logNote(let rfi):
-                    LogRFINoteView(rfi: rfi) { noteText in
+                    LogRFINoteView(rfi: rfi, isPostSubmit: noteReturnRoute != nil) { noteText in
                         rfi.aiContextAccepted = false
                         rfi.loggedNote = noteText
                         rfi.updatedAt = Date()
+                        let returnRoute = noteReturnRoute ?? .review(rfi)
+                        noteReturnRoute = nil
                         if saveContext("save RFI note") {
-                            router.route = .review(rfi)
+                            if case .detail = returnRoute {
+                                queueRFINoteSync(for: rfi)
+                            }
+                            router.route = returnRoute
                         }
                     } onCancel: {
-                        router.route = .review(rfi)
+                        let returnRoute = noteReturnRoute ?? .review(rfi)
+                        noteReturnRoute = nil
+                        router.route = returnRoute
                     }
                 case .settings:
                     SettingsView(user: environment.currentUser) {
@@ -161,6 +169,10 @@ struct AppRootView: View {
 
     private func syncCreateRFIJob(_ job: SyncJob) async {
         await syncQueueProcessor.syncCreateRFIJob(job, rfis: rfis, isNetworkReachable: isNetworkReachable)
+    }
+
+    private func syncRFINoteJob(_ job: SyncJob) async {
+        await syncQueueProcessor.syncRFINoteJob(job, rfis: rfis, isNetworkReachable: isNetworkReachable)
     }
 
     private func handleFeedAction(_ action: ProjectFeedView.Action, project: Project) {
@@ -458,17 +470,21 @@ struct AppRootView: View {
     private func handleDetailAction(_ action: RFIDetailView.Action, rfi: RFI) {
         switch action {
         case .retrySync:
-            guard rfi.status == .readyToSync || rfi.status == .syncFailed else { return }
             Task {
                 await refreshNetworkState()
                 if let job = syncJobs(for: rfi).first {
                     if job.operation == .fetchStatus {
                         await syncQueueProcessor.syncRFIStatusJob(job, rfis: rfis, isNetworkReachable: isNetworkReachable)
+                    } else if job.operation == .logRFINote {
+                        await syncRFINoteJob(job)
                     } else {
                         await syncCreateRFIJob(job)
                     }
                 }
             }
+        case .logNote:
+            noteReturnRoute = .detail(rfi)
+            router.route = .logNote(rfi)
         case .markResponded:
             guard rfi.status == .awaitingResponse || rfi.status == .synced else { return }
             rfi.status = .responded
@@ -481,6 +497,25 @@ struct AppRootView: View {
             rfi.status = .closed
             rfi.updatedAt = Date()
             saveContext("mark RFI closed")
+        }
+    }
+
+    private func queueRFINoteSync(for rfi: RFI) {
+        guard !rfi.loggedNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard !syncJobs(for: rfi).contains(where: { $0.operation == .logRFINote && ($0.state == .queued || $0.state == .running) }) else { return }
+
+        let job = SyncJob(
+            operation: .logRFINote,
+            entityLocalID: rfi.localID,
+            idempotencyKey: UUID().uuidString,
+            payloadSummary: "Sync RFI note"
+        )
+        modelContext.insert(job)
+        if saveContext("queue RFI note sync") {
+            Task {
+                await refreshNetworkState()
+                await syncRFINoteJob(job)
+            }
         }
     }
 

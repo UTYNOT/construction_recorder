@@ -90,6 +90,22 @@ struct BackendAPIService: ProcoreAPIClient, SpeechTranscriptionService, RFIExtra
         return response.domainValue
     }
 
+    func logRFINote(_ request: ProcoreRFINoteRequest) async throws {
+        var components = URLComponents(url: url(for: "/api/procore/rfis/\(request.rfiID)"), resolvingAgainstBaseURL: false)
+        components?.queryItems = [
+            URLQueryItem(name: "company_id", value: request.companyID),
+            URLQueryItem(name: "project_id", value: request.projectID),
+        ]
+        guard let url = components?.url else {
+            throw BackendAPIError.invalidURL
+        }
+
+        var urlRequest = try jsonRequest(url: url, body: BackendRFINoteRequestBody(request: request))
+        urlRequest.httpMethod = "PATCH"
+        urlRequest.setValue(request.idempotencyKey, forHTTPHeaderField: "Idempotency-Key")
+        try await emptyResponse(for: urlRequest)
+    }
+
     private func postJSON<RequestBody: Encodable, ResponseBody: Decodable>(
         path: String,
         body: RequestBody
@@ -98,7 +114,11 @@ struct BackendAPIService: ProcoreAPIClient, SpeechTranscriptionService, RFIExtra
     }
 
     private func jsonRequest<RequestBody: Encodable>(path: String, body: RequestBody) throws -> URLRequest {
-        var request = URLRequest(url: url(for: path))
+        try jsonRequest(url: url(for: path), body: body)
+    }
+
+    private func jsonRequest<RequestBody: Encodable>(url: URL, body: RequestBody) throws -> URLRequest {
+        var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -120,6 +140,17 @@ struct BackendAPIService: ProcoreAPIClient, SpeechTranscriptionService, RFIExtra
             return try jsonDecoder.decode(ResponseBody.self, from: data)
         } catch {
             throw BackendAPIError.decodingFailed(error.localizedDescription)
+        }
+    }
+
+    private func emptyResponse(for request: URLRequest) async throws {
+        let (data, response) = try await urlSession.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw BackendAPIError.invalidResponse
+        }
+        guard (200..<300).contains(httpResponse.statusCode) else {
+            let body = String(data: data, encoding: .utf8) ?? ""
+            throw BackendAPIError.httpStatus(httpResponse.statusCode, body)
         }
     }
 
@@ -244,6 +275,18 @@ private struct RFISubmitRequestBody: Encodable {
         self.attachmentLocalIDs = request.attachmentLocalIDs
         self.acceptedAIContextRelatedRecordID = request.acceptedAIContextRelatedRecordID
         self.loggedNote = request.loggedNote
+    }
+}
+
+private struct BackendRFINoteRequestBody: Encodable {
+    let note: String
+    let loggedNote: String
+    let updateType: String
+
+    init(request: ProcoreRFINoteRequest) {
+        self.note = request.note
+        self.loggedNote = request.note
+        self.updateType = "field_note"
     }
 }
 

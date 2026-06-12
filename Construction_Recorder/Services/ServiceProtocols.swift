@@ -48,6 +48,14 @@ struct ProcoreRFIStatusResult: Sendable {
     let respondedAt: Date?
 }
 
+struct ProcoreRFINoteRequest: Sendable {
+    let companyID: String
+    let projectID: String
+    let rfiID: String
+    let note: String
+    let idempotencyKey: String
+}
+
 struct SignedInUser: Sendable {
     let displayName: String
     let email: String
@@ -145,6 +153,7 @@ protocol ProcoreAPIClient: Sendable {
     func fetchDirectory(companyID: String, projectID: String) async throws -> [DirectoryPerson]
     func submitRFI(_ request: RFISubmitRequest) async throws -> String
     func fetchRFIStatus(companyID: String, projectID: String, rfiID: String) async throws -> ProcoreRFIStatusResult
+    func logRFINote(_ request: ProcoreRFINoteRequest) async throws
 }
 
 protocol SyncService: Sendable {

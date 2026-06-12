@@ -26,6 +26,14 @@ struct SyncQueueProcessor {
             await syncCreateRFIJob(job, rfis: rfis, isNetworkReachable: isNetworkReachable)
         }
 
+        let noteJobs = jobs
+            .filter { $0.operation == .logRFINote && ($0.state == .queued || $0.state == .failed) }
+            .sorted { $0.createdAt < $1.createdAt }
+
+        for job in noteJobs {
+            await syncRFINoteJob(job, rfis: rfis, isNetworkReachable: isNetworkReachable)
+        }
+
         let statusJobs = jobs
             .filter { $0.operation == .fetchStatus && ($0.state == .queued || $0.state == .failed) }
             .sorted { $0.createdAt < $1.createdAt }
@@ -181,6 +189,68 @@ struct SyncQueueProcessor {
             job.nextRetryAt = Calendar.current.date(byAdding: .minute, value: min(30, max(5, job.retryCount * 5)), to: now())
             job.updatedAt = now()
             _ = save("record RFI status sync failure")
+        }
+    }
+
+    func syncRFINoteJob(_ job: SyncJob, rfis: [RFI], isNetworkReachable: Bool) async {
+        guard job.operation == .logRFINote else { return }
+        guard let rfi = rfis.first(where: { $0.localID == job.entityLocalID }) else { return }
+
+        guard !rfi.loggedNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            job.state = .failed
+            job.lastError = "A note is required before Obli can log it to Procore."
+            job.updatedAt = now()
+            _ = save("pause empty RFI note sync")
+            return
+        }
+
+        guard isNetworkReachable else {
+            job.state = .queued
+            job.updatedAt = now()
+            _ = save("keep RFI note queued offline")
+            return
+        }
+
+        guard let companyID = rfi.project?.procoreCompanyID,
+              let projectID = rfi.project?.procoreProjectID,
+              let rfiID = rfi.procoreID ?? rfi.procoreNumber else {
+            job.state = .failed
+            job.lastError = "Procore company, project, and RFI IDs are required before notes can sync."
+            job.updatedAt = now()
+            _ = save("pause RFI note sync without Procore IDs")
+            return
+        }
+
+        job.state = .running
+        job.retryCount += 1
+        job.lastError = nil
+        job.updatedAt = now()
+        _ = save("start RFI note sync")
+
+        let request = ProcoreRFINoteRequest(
+            companyID: companyID,
+            projectID: projectID,
+            rfiID: rfiID,
+            note: rfi.loggedNote,
+            idempotencyKey: job.idempotencyKey
+        )
+
+        do {
+            try await procoreAPIClient.logRFINote(request)
+            job.state = .succeeded
+            job.lastError = nil
+            job.nextRetryAt = nil
+            job.updatedAt = now()
+            rfi.updatedAt = now()
+            rfi.project?.lastSyncAt = now()
+            _ = save("complete RFI note sync")
+        } catch {
+            job.state = .failed
+            job.lastError = error.localizedDescription
+            job.nextRetryAt = Calendar.current.date(byAdding: .minute, value: min(30, max(5, job.retryCount * 5)), to: now())
+            job.updatedAt = now()
+            rfi.updatedAt = now()
+            _ = save("record RFI note sync failure")
         }
     }
 }
