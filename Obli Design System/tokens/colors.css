@@ -1,0 +1,143 @@
+/* ============================================================
+   OBLI — COLOR TOKENS
+   Clean, field-ready, professional. "Blueprint slate" neutrals,
+   signature safety amber, workflow status colors.
+   Surfaces stay light & airy; pure black is demoted to a
+   refined deep slate for dark surfaces.
+   ============================================================ */
+
+:root {
+  /* ---- BRAND: Safety Amber (the Obli mark) ---------------- */
+  --amber-50:  #FBF4E4;
+  --amber-100: #F6E7C2;
+  --amber-200: #EFD08A;
+  --amber-300: #E8B856;
+  --amber-400: #DEA02E;
+  --amber-500: #D48E11;  /* core brand */
+  --amber-600: #B0740A;
+  --amber-700: #8A5A06;
+  --amber-800: #654204;
+  --amber-900: #432C03;
+
+  /* ---- NEUTRALS: cool "blueprint slate" ramp ------------- */
+  --n-0:   #FFFFFF;
+  --n-25:  #F8FAFB;  /* cool paper — app background */
+  --n-50:  #F1F4F6;
+  --n-100: #E7EBEF;
+  --n-200: #D4DAE0;
+  --n-300: #B4BDC6;
+  --n-400: #8A95A1;
+  --n-500: #626E7B;
+  --n-600: #475059;
+  --n-700: #333B43;
+  --n-800: #232930;
+  --n-900: #161B21;
+  --n-950: #0D1116;  /* deep slate — dark surfaces */
+  --black: #000000;  /* reserved; avoid as a surface */
+
+  /* ---- SEMANTIC / WORKFLOW ------------------------------- */
+  /* Brick red — open / overdue / ball-in-court */
+  --red-50:  #FBE9E5;
+  --red-100: #F5CEC5;
+  --red-500: #C8412B;
+  --red-600: #A6311F;
+  --red-700: #822517;
+
+  /* Field green — answered / approved / closed / ready */
+  --green-50:  #E4F1E9;
+  --green-100: #C4E2CF;
+  --green-500: #2E8B57;
+  --green-600: #226B43;
+  --green-700: #195232;
+
+  /* Blueprint blue — info / synced / linked */
+  --blue-50:  #E5EFF6;
+  --blue-100: #C2DAEC;
+  --blue-500: #2E6FA6;
+  --blue-600: #225685;
+  --blue-700: #19426A;
+
+  /* Caution yellow — pending / in review (distinct from brand) */
+  --yellow-50:  #FBF1D6;
+  --yellow-500: #C89A14;
+  --yellow-600: #9F7A0C;
+
+  /* Procore brand (integration accent) */
+  --procore-orange: #F47E42;
+
+  /* ============================================================
+     SEMANTIC ALIASES — light (default "office") theme
+     ============================================================ */
+  --bg:              var(--n-25);
+  --surface:         var(--n-0);
+  --surface-2:       var(--n-50);
+  --surface-sunken:  var(--n-100);
+  --surface-inverse: var(--n-900);
+
+  --border:          var(--n-200);
+  --border-strong:   var(--n-300);
+  --border-hairline: color-mix(in srgb, var(--n-300) 55%, transparent);
+
+  --text:            var(--n-900);
+  --text-secondary:  var(--n-600);
+  --text-muted:      var(--n-400);
+  --text-inverse:    var(--n-0);
+  --text-link:       var(--blue-600);
+
+  --primary:         var(--amber-500);
+  --primary-hover:   var(--amber-600);
+  --primary-press:   var(--amber-700);
+  --primary-tint:    var(--amber-50);
+  --on-primary:      var(--n-950);   /* deep-slate text on amber */
+  --focus-ring:      var(--amber-500);
+
+  /* status semantic */
+  --success:    var(--green-500);
+  --success-bg: var(--green-50);
+  --danger:     var(--red-500);
+  --danger-bg:  var(--red-50);
+  --warning:    var(--yellow-500);
+  --warning-bg: var(--yellow-50);
+  --info:       var(--blue-500);
+  --info-bg:    var(--blue-50);
+
+  /* selection */
+  --selection-bg: var(--amber-200);
+}
+
+/* ============================================================
+   DARK "FIELD" THEME — deep blueprint slate (not pure black).
+   Apply on [data-theme="dark"] or .obli-dark.
+   ============================================================ */
+[data-theme="dark"],
+.obli-dark {
+  --bg:              var(--n-950);
+  --surface:         var(--n-900);
+  --surface-2:       var(--n-800);
+  --surface-sunken:  var(--n-950);
+  --surface-inverse: var(--n-25);
+
+  --border:          var(--n-800);
+  --border-strong:   var(--n-700);
+  --border-hairline: color-mix(in srgb, var(--n-700) 60%, transparent);
+
+  --text:            var(--n-50);
+  --text-secondary:  var(--n-300);
+  --text-muted:      var(--n-500);
+  --text-inverse:    var(--n-950);
+  --text-link:       var(--blue-100);
+
+  --primary:         var(--amber-500);
+  --primary-hover:   var(--amber-400);
+  --primary-press:   var(--amber-300);
+  --primary-tint:    color-mix(in srgb, var(--amber-500) 16%, transparent);
+  --on-primary:      var(--n-950);
+  --focus-ring:      var(--amber-400);
+
+  --success-bg: color-mix(in srgb, var(--green-500) 20%, transparent);
+  --danger-bg:  color-mix(in srgb, var(--red-500) 22%, transparent);
+  --warning-bg: color-mix(in srgb, var(--yellow-500) 20%, transparent);
+  --info-bg:    color-mix(in srgb, var(--blue-500) 22%, transparent);
+
+  --selection-bg: color-mix(in srgb, var(--amber-500) 40%, transparent);
+}

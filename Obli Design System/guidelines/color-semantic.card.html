@@ -1,0 +1,29 @@
+<!-- @dsCard group="Colors" viewport="700x150" name="Semantic Surfaces & Text" subtitle="Applied tokens: surfaces, borders, text roles." -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="../styles.css">
+<style>
+  body { margin: 0; padding: 20px; background: var(--bg); display: flex; gap: 14px; }
+  .stack { display: flex; flex-direction: column; gap: 8px; flex: 1; }
+  .tile { border: 1px solid var(--border); border-radius: var(--radius-md); padding: 12px 14px; display: flex; align-items: center; justify-content: space-between; }
+  .tag { font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); }
+  .name { font-size: 13px; font-weight: 600; }
+  .swatch { display: flex; gap: 8px; align-items: center; }
+  .chip { width: 22px; height: 22px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong); }
+</style>
+</head>
+<body>
+  <div class="stack">
+    <div class="tile" style="background:var(--surface)"><span class="name">Surface</span><span class="tag">--surface</span></div>
+    <div class="tile" style="background:var(--surface-2)"><span class="name">Surface 2</span><span class="tag">--surface-2</span></div>
+    <div class="tile" style="background:var(--surface-sunken)"><span class="name">Sunken</span><span class="tag">--surface-sunken</span></div>
+  </div>
+  <div class="stack">
+    <div class="tile" style="background:var(--surface)"><span class="name" style="color:var(--text)">Text primary</span><span class="tag">--text</span></div>
+    <div class="tile" style="background:var(--surface)"><span class="name" style="color:var(--text-secondary)">Text secondary</span><span class="tag">--text-secondary</span></div>
+    <div class="tile" style="background:var(--surface)"><span class="name" style="color:var(--text-muted)">Text muted</span><span class="tag">--text-muted</span></div>
+  </div>
+</body>
+</html>

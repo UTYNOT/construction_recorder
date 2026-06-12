@@ -1,0 +1,33 @@
+<!-- @dsCard group="Spacing" viewport="700x150" name="Radius & Elevation" subtitle="Modest, squared radii. Warm soft shadows." -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="../styles.css">
+<style>
+  body { margin: 0; padding: 22px 24px; background: var(--bg); display: flex; gap: 28px; align-items: center; }
+  .group { display: flex; gap: 14px; align-items: flex-end; }
+  .r { width: 52px; height: 52px; background: var(--surface); border: 1px solid var(--border-strong); display: flex; align-items: flex-end; justify-content: center; }
+  .r span { font-family: var(--font-mono); font-size: 9px; color: var(--text-muted); padding-bottom: 3px; }
+  .e { width: 64px; height: 52px; background: var(--surface); border-radius: var(--radius-md); display: flex; align-items: flex-end; justify-content: center; }
+  .e span { font-family: var(--font-mono); font-size: 9px; color: var(--text-muted); padding-bottom: 3px; }
+  .divider { width: 1px; height: 64px; background: var(--border); }
+</style>
+</head>
+<body>
+  <div class="group">
+    <div class="r" style="border-radius:var(--radius-xs)"><span>xs·2</span></div>
+    <div class="r" style="border-radius:var(--radius-sm)"><span>sm·4</span></div>
+    <div class="r" style="border-radius:var(--radius-md)"><span>md·6</span></div>
+    <div class="r" style="border-radius:var(--radius-lg)"><span>lg·10</span></div>
+    <div class="r" style="border-radius:var(--radius-pill)"><span>pill</span></div>
+  </div>
+  <div class="divider"></div>
+  <div class="group">
+    <div class="e" style="box-shadow:var(--shadow-xs)"><span>xs</span></div>
+    <div class="e" style="box-shadow:var(--shadow-sm)"><span>sm</span></div>
+    <div class="e" style="box-shadow:var(--shadow-md)"><span>md</span></div>
+    <div class="e" style="box-shadow:var(--shadow-lg)"><span>lg</span></div>
+  </div>
+</body>
+</html>

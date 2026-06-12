@@ -1,0 +1,5 @@
+interface:
+  display_name: "Obli iOS RFI Implementation"
+  short_description: "SwiftUI, backend, and Procore build guide"
+  default_prompt: "Use $obli-ios-rfi-implementation to build the Obli iOS voice-to-RFI app."
+

@@ -11,13 +11,8 @@ import SwiftData
 @main
 struct Construction_RecorderApp: App {
     var sharedModelContainer: ModelContainer = {
-        let schema = Schema([
-            Item.self,
-        ])
-        let modelConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
-
         do {
-            return try ModelContainer(for: schema, configurations: [modelConfiguration])
+            return try ModelContainerFactory.makeModelContainer(inMemory: ProcessInfo.processInfo.isRunningTests)
         } catch {
             fatalError("Could not create ModelContainer: \(error)")
         }
@@ -25,8 +20,14 @@ struct Construction_RecorderApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            AppRootView()
         }
         .modelContainer(sharedModelContainer)
+    }
+}
+
+private extension ProcessInfo {
+    var isRunningTests: Bool {
+        environment["XCTestConfigurationFilePath"] != nil
     }
 }

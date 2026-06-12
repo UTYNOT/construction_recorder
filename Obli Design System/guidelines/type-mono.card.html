@@ -1,0 +1,20 @@
+<!-- @dsCard group="Type" viewport="700x180" name="Data Layer — JetBrains Mono" subtitle="RFI #s, timestamps, spec codes, eyebrows." -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="../styles.css">
+<style>
+  body { margin: 0; padding: 22px 24px; background: var(--surface); display: flex; flex-direction: column; gap: 14px; }
+  .label { font-family: var(--font-mono); font-size: 11px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-muted); }
+  .data { font-family: var(--font-mono); font-size: 16px; font-weight: 500; color: var(--text); font-variant-numeric: tabular-nums; display: flex; gap: 20px; flex-wrap: wrap; }
+  .data b { color: var(--amber-600); font-weight: 700; }
+  .row { display: flex; align-items: baseline; gap: 16px; }
+</style>
+</head>
+<body>
+  <div class="label">Industrial label · tracking 0.14em</div>
+  <div class="data"><span><b>RFI-0428</b></span><span>Spec 03 30 00</span><span>Grid C4 / L2</span></div>
+  <div class="data" style="color:var(--text-secondary)"><span>2026-06-11</span><span>08:42</span><span>0:37 audio</span><span>$12,400 cost</span></div>
+</body>
+</html>

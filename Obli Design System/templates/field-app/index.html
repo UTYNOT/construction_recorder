@@ -1,0 +1,51 @@
+<!-- @template name="Obli Field App" description="Full field-app flow — one-time login (username/Google/Procore), multi-project picker, RFI feed, RFI detail with photo capture + Send to Procore, and voice capture." -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Obli — Field App template</title>
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+<script src="./ds-base.js"></script>
+<style>
+  html, body { margin: 0; min-height: 100%; }
+  body {
+    background: var(--n-100);
+    display: flex; align-items: center; justify-content: center;
+    padding: 28px; font-family: var(--font-sans);
+  }
+  .frame {
+    width: 390px; height: 844px;
+    background: var(--bg); border-radius: 30px; overflow: hidden;
+    box-shadow: var(--shadow-xl); border: 1px solid var(--border);
+    position: relative; display: flex; flex-direction: column;
+  }
+  /* template-local keyframes (product keyframes live in the DS base.css) */
+  @keyframes obli-fade-in { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes obli-sheet-up { from { transform: translateY(100%); } to { transform: translateY(0); } }
+  @keyframes obli-toast-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes obli-spin { to { transform: rotate(360deg); } }
+  .obli-spin { animation: obli-spin 0.9s linear infinite; }
+  /* thin scrollbars inside the phone */
+  .frame *::-webkit-scrollbar { width: 0; height: 0; }
+  /* Controls mount at their final fill — animate only on interaction, so the
+     background never fades in from transparent on first paint. */
+  .obli-btn, .obli-iconbtn { transition-property: transform, box-shadow, border-color !important; }
+</style>
+</head>
+<body>
+  <div id="root"></div>
+  <template id="__bundler_thumbnail">
+    <svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+      <rect width="64" height="64" rx="14" fill="#0D1116"/>
+      <circle cx="32" cy="32" r="13" fill="none" stroke="#F1F4F6" stroke-width="3"/>
+      <circle cx="32" cy="32" r="4" fill="#D48E11"/>
+    </svg>
+  </template>
+  <script src="./parts.jsx" type="text/babel"></script>
+  <script src="./capture.jsx" type="text/babel"></script>
+  <script src="./app.jsx" type="text/babel"></script>
+</body>
+</html>

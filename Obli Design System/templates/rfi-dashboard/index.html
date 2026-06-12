@@ -1,0 +1,90 @@
+<!-- @template name="Obli RFI Dashboard Section" description="Web RFI log — stats, filter tabs, and a table of voice-captured RFIs." -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Obli — RFI Dashboard template</title>
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+<script src="./ds-base.js"></script>
+<style>
+  html, body { margin: 0; min-height: 100%; }
+  body { background: var(--bg); padding: 28px; font-family: var(--font-sans); }
+  #root { max-width: 1000px; margin: 0 auto; }
+</style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    const NS = 'ObliDesignSystem_053ff0';
+    function mount() {
+      const O = window[NS];
+      if (!O) return setTimeout(mount, 40);
+      const { Button, Badge, Avatar, Icon, Input } = O;
+
+      const ROWS = [
+        { id: 'RFI-0429', tone: 'synced', status: 'Procore', subject: 'Rebar conflict at north stair landing — grid C4', loc: 'C4 / L2', spec: '03 30 00', who: 'Elena Voss', due: 'Thu', voice: true },
+        { id: 'RFI-0428', tone: 'open', status: 'Open', subject: 'Missing dim. for canopy steel embed plates', loc: 'A3 / Roof', spec: '05 12 00', who: 'Elena Voss', due: 'Today', voice: false },
+        { id: 'RFI-0427', tone: 'pending', status: 'In review', subject: 'Door 2-114 swing clashes with electrical panel', loc: 'B2 / L2', spec: '08 11 00', who: 'Tom Hale', due: '3d', voice: true },
+        { id: 'RFI-0424', tone: 'answered', status: 'Closed', subject: 'Fire-rated assembly at mech room partition', loc: 'D1 / L1', spec: '09 21 00', who: 'Tom Hale', due: '—', voice: true },
+      ];
+
+      function Stat({ label, value, color }) {
+        return (
+          <div style={{ flex: 1, padding: '14px 16px', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 6 }}>
+              <span style={{ width: 8, height: 8, borderRadius: '50%', background: color }} />
+              <span className="obli-label">{label}</span>
+            </div>
+            <div style={{ fontSize: 28, fontWeight: 800, letterSpacing: '-0.03em', lineHeight: 1 }}>{value}</div>
+          </div>
+        );
+      }
+
+      function Section() {
+        return (
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 18 }}>
+              <div>
+                <h1 style={{ fontSize: 24, fontWeight: 800, letterSpacing: '-0.025em', margin: 0 }}>RFIs</h1>
+                <div className="obli-mono" style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>Mercer Tower · 9 active</div>
+              </div>
+              <div style={{ marginLeft: 'auto', width: 240 }}>
+                <Input placeholder="Search RFIs…" iconLeft={<Icon name="search" size={16} />} size="sm" />
+              </div>
+              <Button variant="primary" iconLeft={<Icon name="mic" size={16} />}>New from voice</Button>
+            </div>
+
+            <div style={{ display: 'flex', gap: 12, marginBottom: 18 }}>
+              <Stat label="Open" value="3" color="var(--red-500)" />
+              <Stat label="In review" value="2" color="var(--yellow-500)" />
+              <Stat label="Closed (wk)" value="2" color="var(--green-500)" />
+              <Stat label="Synced" value="9/9" color="var(--blue-500)" />
+            </div>
+
+            <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', overflow: 'hidden' }}>
+              {ROWS.map((r, i) => (
+                <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '14px 18px', borderTop: i ? '1px solid var(--border)' : 'none' }}>
+                  <Badge tone={r.tone} dot>{r.status}</Badge>
+                  <span className="obli-mono" style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--text-secondary)', width: 78 }}>{r.id}</span>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 }}>
+                    {r.voice && <Icon name="mic" size={14} color="var(--amber-600)" />}
+                    <span style={{ fontSize: 14, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.subject}</span>
+                  </span>
+                  <span className="obli-mono" style={{ fontSize: 12, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>{r.loc}</span>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 7 }}><Avatar name={r.who} size={24} /></span>
+                  <span className="obli-mono" style={{ fontSize: 12, color: 'var(--text-muted)', width: 44, textAlign: 'right' }}>{r.due}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      }
+      ReactDOM.createRoot(document.getElementById('root')).render(<Section />);
+    }
+    mount();
+  </script>
+</body>
+</html>

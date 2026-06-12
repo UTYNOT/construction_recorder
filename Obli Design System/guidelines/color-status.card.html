@@ -1,0 +1,39 @@
+<!-- @dsCard group="Colors" viewport="700x170" name="Workflow Status" subtitle="RFI / task states: open, pending, answered, synced." -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="../styles.css">
+<style>
+  body { margin: 0; padding: 20px; background: var(--surface); display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .cell { border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden; }
+  .bar { height: 56px; }
+  .meta { padding: 8px 10px; }
+  .meta .t { font-family: var(--font-mono); font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text); }
+  .meta .h { font-family: var(--font-mono); font-size: 10px; color: var(--text-muted); }
+  .pill { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; padding: 2px 8px; border-radius: var(--radius-pill); font-family: var(--font-mono); font-size: 10px; font-weight: 600; }
+</style>
+</head>
+<body>
+  <div class="cell">
+    <div class="bar" style="background:var(--red-500)"></div>
+    <div class="meta"><div class="t">Open</div><div class="h">red-500 · C23A26</div>
+      <span class="pill" style="background:var(--danger-bg);color:var(--red-700)">● Overdue</span></div>
+  </div>
+  <div class="cell">
+    <div class="bar" style="background:var(--yellow-500)"></div>
+    <div class="meta"><div class="t">Pending</div><div class="h">yellow-500 · C89A14</div>
+      <span class="pill" style="background:var(--warning-bg);color:var(--yellow-600)">● In review</span></div>
+  </div>
+  <div class="cell">
+    <div class="bar" style="background:var(--green-500)"></div>
+    <div class="meta"><div class="t">Answered</div><div class="h">green-500 · 2E7D52</div>
+      <span class="pill" style="background:var(--success-bg);color:var(--green-700)">● Closed</span></div>
+  </div>
+  <div class="cell">
+    <div class="bar" style="background:var(--blue-500)"></div>
+    <div class="meta"><div class="t">Synced</div><div class="h">blue-500 · 2C6E8F</div>
+      <span class="pill" style="background:var(--info-bg);color:var(--blue-700)">● Procore</span></div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,27 @@
+<!-- @dsCard group="Brand" viewport="700x200" name="Logomark" subtitle="Primary contained tile + dark and amber variants." -->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="../styles.css">
+<style>
+  body { margin: 0; padding: 20px; background: var(--surface); display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 14px; }
+  .tile { aspect-ratio: 16/10; border-radius: var(--radius-md); display: flex; align-items: center; justify-content: center; border: 1px solid var(--border); position: relative; }
+  .tile img { width: 84px; height: 84px; }
+  .cap { position: absolute; bottom: 8px; left: 10px; font-family: var(--font-mono); font-size: 10px; }
+  .primary-tile { background: var(--n-25); box-shadow: var(--shadow-sm); }
+  .primary-tile .mark { width: 96px; height: 96px; border-radius: 18px; background: var(--n-950); display: flex; align-items: center; justify-content: center; }
+  .primary-tile .mark img { width: 62px; height: 62px; }
+  .on-dark { background: var(--n-950); }
+  .on-amber { background: var(--amber-500); }
+</style>
+</head>
+<body>
+  <div class="tile primary-tile">
+    <div class="mark"><img src="../assets/obli-mark.png" alt="Obli mark"></div>
+    <span class="cap" style="color:var(--text-muted)">Primary · contained tile</span>
+  </div>
+  <div class="tile on-dark"><img src="../assets/obli-mark.png" alt="Obli mark"><span class="cap" style="color:var(--n-300)">On deep slate</span></div>
+  <div class="tile on-amber"><img src="../assets/obli-mark-white.png" alt="Obli mark white"><span class="cap" style="color:var(--n-950)">Knockout · on amber</span></div>
+</body>
+</html>

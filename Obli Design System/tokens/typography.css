@@ -1,0 +1,45 @@
+/* ============================================================
+   OBLI — TYPOGRAPHY TOKENS
+   ============================================================ */
+
+:root {
+  /* ---- families ---- */
+  --font-sans: 'Archivo', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Archivo Expanded', 'Archivo', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+
+  /* ---- weights ---- */
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+  --weight-black: 800;
+
+  /* ---- type scale (1.20 minor third, 16px base) ---- */
+  --text-2xs: 11px;
+  --text-xs:  12px;
+  --text-sm:  14px;
+  --text-md:  16px;   /* body base */
+  --text-lg:  18px;
+  --text-xl:  22px;
+  --text-2xl: 27px;
+  --text-3xl: 33px;
+  --text-4xl: 41px;
+  --text-5xl: 52px;
+  --text-6xl: 66px;
+
+  /* ---- line heights ---- */
+  --leading-none: 1;
+  --leading-tight: 1.12;
+  --leading-snug: 1.28;
+  --leading-normal: 1.5;
+  --leading-relaxed: 1.65;
+
+  /* ---- letter spacing ---- */
+  --tracking-tighter: -0.03em;
+  --tracking-tight: -0.015em;
+  --tracking-normal: 0em;
+  --tracking-wide: 0.02em;
+  --tracking-wider: 0.06em;
+  --tracking-label: 0.14em;   /* industrial all-caps labels */
+}

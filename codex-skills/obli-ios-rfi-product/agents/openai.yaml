@@ -1,0 +1,5 @@
+interface:
+  display_name: "Obli iOS RFI Product"
+  short_description: "Field-first Obli RFI product planning"
+  default_prompt: "Use $obli-ios-rfi-product to refine the Obli iOS RFI app plan."
+

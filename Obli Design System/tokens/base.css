@@ -1,0 +1,145 @@
+/* ============================================================
+   OBLI — BASE ELEMENT STYLES
+   Lightweight resets + brand defaults. Tokens only.
+   ============================================================ */
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html {
+  -webkit-text-size-adjust: 100%;
+  font-feature-settings: "kern" 1;
+  text-rendering: optimizeLegibility;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--text-md);
+  line-height: var(--leading-normal);
+  font-weight: var(--weight-regular);
+  color: var(--text);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+::selection { background: var(--selection-bg); }
+
+/* ---- headings: industrial, tight ---- */
+h1, h2, h3, h4, h5, h6 {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+  letter-spacing: var(--tracking-tight);
+  color: var(--text);
+}
+
+p { margin: 0; }
+
+a {
+  color: var(--text-link);
+  text-decoration: none;
+}
+a:hover { text-decoration: underline; }
+
+code, kbd, samp, pre {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+}
+
+button, input, select, textarea {
+  font: inherit;
+  color: inherit;
+}
+
+img, svg { display: block; max-width: 100%; }
+
+:focus-visible {
+  outline: var(--border-width-2) solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+hr {
+  border: none;
+  border-top: var(--border-width) solid var(--border);
+  margin: 0;
+}
+
+/* ============================================================
+   UTILITY HELPERS — used across cards & kits
+   ============================================================ */
+
+/* the industrial all-caps eyebrow/label */
+.obli-label {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-600, 600);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+/* mono data tag (RFI #s, timestamps, spec codes) */
+.obli-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--tracking-tight);
+}
+
+/* display heading */
+.obli-display {
+  font-family: var(--font-sans);
+  font-weight: var(--weight-black);
+  line-height: var(--leading-none);
+  letter-spacing: var(--tracking-tighter);
+}
+
+/* ============================================================
+   COMPONENT INTERACTION STATES
+   (components render via inline styles; hover/press live here)
+   ============================================================ */
+.obli-btn--primary:hover:not(:disabled) { background: var(--primary-hover) !important; }
+.obli-btn--primary:active:not(:disabled) { background: var(--primary-press) !important; transform: translateY(1px); }
+.obli-btn--secondary:hover:not(:disabled) { background: var(--surface-2) !important; border-color: var(--n-400) !important; }
+.obli-btn--secondary:active:not(:disabled) { transform: translateY(1px); }
+.obli-btn--ghost:hover:not(:disabled) { background: var(--surface-2) !important; }
+.obli-btn--ghost:active:not(:disabled) { transform: translateY(1px); }
+.obli-btn--danger:hover:not(:disabled) { background: var(--red-600) !important; }
+.obli-btn--danger:active:not(:disabled) { transform: translateY(1px); }
+.obli-btn--dark:hover:not(:disabled) { background: var(--n-800) !important; }
+.obli-btn--dark:active:not(:disabled) { transform: translateY(1px); }
+
+.obli-iconbtn:hover:not(:disabled) { background: var(--surface-2) !important; }
+.obli-iconbtn:active:not(:disabled) { transform: translateY(1px); }
+
+.obli-input:focus {
+  outline: none;
+  border-color: var(--amber-500) !important;
+  box-shadow: var(--shadow-focus);
+}
+.obli-input::placeholder { color: var(--text-muted); }
+
+.obli-voicebtn:active:not(:disabled) { transform: scale(0.96); }
+
+.obli-card--interactive:hover { box-shadow: var(--shadow-md); transform: translateY(-1px); border-color: var(--border-strong); }
+
+.obli-tab { transition: color var(--dur-fast) var(--ease-out); }
+.obli-tab:hover { color: var(--text) !important; }
+
+@keyframes obli-pulse {
+  0%   { box-shadow: 0 0 0 0 color-mix(in srgb, var(--red-500) 50%, transparent); }
+  70%  { box-shadow: 0 0 0 16px color-mix(in srgb, var(--red-500) 0%, transparent); }
+  100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--red-500) 0%, transparent); }
+}
+@keyframes obli-wave {
+  0%, 100% { transform: scaleY(0.35); }
+  50%      { transform: scaleY(1); }
+}
+@keyframes obli-spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes obli-breathe {
+  0%, 100% { transform: scale(1); }
+  50%      { transform: scale(1.07); }
+}

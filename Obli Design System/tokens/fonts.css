@@ -1,0 +1,10 @@
+/* ============================================================
+   OBLI — FONTS
+   Display/UI: Archivo (sturdy grotesque, signage feel)
+   Data/IDs:   JetBrains Mono (RFI #s, timestamps, spec codes)
+
+   NOTE: loaded via Google Fonts CDN. To fully self-host,
+   drop the .woff2 files in assets/fonts/ and swap the src URLs.
+   ============================================================ */
+
+@import url('https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&family=Archivo+Expanded:wght@600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
