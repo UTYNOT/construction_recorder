@@ -232,7 +232,7 @@ struct RFIDetailView: View {
             if let url {
                 previewItem = PreviewItem(id: attachment.id, url: url)
             } else {
-                attachmentError = "Obli couldn't download \(attachment.filename)."
+                attachmentError = "Obli couldn't open \(attachment.displayName). It may still be processing on Procore."
             }
         }
     }
@@ -447,7 +447,7 @@ private struct AttachmentChip: View {
                     Image(systemName: icon)
                         .foregroundStyle(ObliColors.blueprintBlue)
                 }
-                Text(attachment.filename)
+                Text(attachment.displayName)
                     .font(ObliTypography.body(13, weight: .medium))
                     .foregroundStyle(ObliColors.slate800)
                     .lineLimit(1)
@@ -582,34 +582,44 @@ private struct SyncJobRow: View {
         }
     }
 
-    private var metaLine: String {
-        // Retry counts only matter when something actually struggled.
-        if job.state == .failed || job.state == .conflict || job.retryCount > 1 {
-            let retries = "\(job.retryCount) retr\(job.retryCount == 1 ? "y" : "ies")"
-            return "\(job.operation.rawValue) · \(retries)"
+    // Plain-English title — the field user shouldn't have to parse internal op
+    // names or "Fetch Procore status for …" payload strings.
+    private var friendlyTitle: String {
+        switch job.operation {
+        case .createRFI: return "Submitted to Procore"
+        case .updateRFI: return "Pushed your edits"
+        case .uploadAttachment: return "Uploaded a photo"
+        case .logRFINote: return "Sent your comment"
+        case .fetchStatus: return "Checked for office updates"
+        case .syncTranscript: return "Synced transcript"
         }
-        return job.operation.rawValue
+    }
+
+    private var friendlyState: String {
+        switch job.state {
+        case .succeeded: "Done"
+        case .running: "In progress"
+        case .queued: "Waiting"
+        case .failed: "Failed"
+        case .conflict: "Needs review"
+        }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                ObliBadge(title: job.state.rawValue, tone: stateTone, showsDot: true)
+                ObliBadge(title: friendlyState, tone: stateTone, showsDot: true)
                 Spacer()
                 Text(job.updatedAt.formatted(date: .abbreviated, time: .shortened))
                     .font(ObliTypography.mono(11))
                     .foregroundStyle(ObliColors.slate600)
             }
 
-            Text(job.payloadSummary)
+            Text(friendlyTitle)
                 .font(ObliTypography.body(13, weight: .medium))
                 .foregroundStyle(ObliColors.slate800)
 
-            Text(metaLine)
-                .font(ObliTypography.mono(11))
-                .foregroundStyle(ObliColors.slate600)
-
-            if let lastError = job.lastError, !lastError.isEmpty {
+            if let lastError = job.lastError, !lastError.isEmpty, job.state == .failed {
                 Text(lastError)
                     .font(ObliTypography.body(12))
                     .foregroundStyle(ObliColors.brickRed)

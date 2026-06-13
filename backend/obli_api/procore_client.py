@@ -313,17 +313,20 @@ async def update_rfi(
     rfi_id: str,
     *,
     subject: str | None = None,
+    question: str | None = None,
     due_date: str | None = None,
     location: str | None = None,
     rfi_manager_id: str | None = None,
     assignee_ids: list[str] | None = None,
 ) -> dict[str, Any]:
-    # Patch the top-level RFI fields that are safe to change after creation.
-    # The question body is intentionally not patched here (it lives under
-    # questions with answers); use a reply/comment for clarifications instead.
+    # Patch the fields that are safe to change after creation. The question body
+    # lives under `question` (same shape as create); patching it pushes the user's
+    # edited wording to Procore. (Clarifications can still go via a reply.)
     rfi: dict[str, Any] = {}
     if subject is not None:
         rfi["subject"] = subject
+    if question is not None and question.strip():
+        rfi["question"] = {"body": question}
     if due_date:
         rfi["due_date"] = due_date
     if location is not None:

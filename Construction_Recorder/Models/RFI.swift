@@ -12,6 +12,17 @@ struct RFIResponseAttachment: Codable, Hashable, Identifiable, Sendable {
 
     var isPDF: Bool { contentType.contains("pdf") || filename.lowercased().hasSuffix(".pdf") }
     var isImage: Bool { contentType.hasPrefix("image/") }
+
+    /// A human label for the chip. Procore returns a prostore storage key (e.g.
+    /// "1474824-c/235033-p/63ac…") as the filename for API-uploaded files, which
+    /// is meaningless to the user — fall back to a type-based name in that case.
+    var displayName: String {
+        let looksLikeStorageKey = filename.contains("/") || (!filename.contains(".") && filename.count > 24)
+        if !looksLikeStorageKey, !filename.isEmpty { return filename }
+        if isPDF { return "PDF document" }
+        if isImage { return "Photo" }
+        return "Attachment"
+    }
 }
 
 /// One entry in an RFI's Procore conversation — the original question or a reply.

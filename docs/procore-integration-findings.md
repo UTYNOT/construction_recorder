@@ -19,7 +19,8 @@ The **backend ↔ Procore sandbox** path is real and validated. The **iOS app �
 | RFI status | `GET /api/procore/rfis/{id}/status` | ✅ validated |
 | Log note | `PATCH /api/procore/rfis/{id}` (→ Procore reply) | ✅ validated |
 | View response attachment | `GET /api/procore/rfis/{id}/attachments/{aid}` (proxy) | ✅ validated (RFI #6: PDF + PNG) |
-| Attachment upload | File Uploads → S3 → `PATCH rfi.question.attachments` | ✅ validated (RFIs 100711/100712) |
+| Attachment upload | File Uploads → S3 → `PATCH rfi.question.attachments` | ⚠️ attaches but stores a non-viewable pointer in sandbox — see below |
+| Edit question text | `PATCH rfi.question.body` (in `update_rfi`) | ✅ validated — syncs + preserves attachments (RFI 100711) |
 | In-app Procore login | app `Connect Procore` flow | ❌ NOT wired (redirect mismatch) |
 
 Sandbox used: company **4284741** ("Obli"), project **330532** ("Sandbox Test
@@ -110,6 +111,29 @@ The flow that actually works (`procore_client.upload_rfi_attachment`, validated
      `prostore_files`/`upload_uuids` did **not** attach.
    - Evidence lands on the RFI **Request** (the question), matching the web UI's
      "Request → Attachments" field.
+
+### ⚠️ Open: API-uploaded attachments aren't viewable (prostore pointer)
+
+The attachment **appears** on the RFI, but its bytes don't render. Diagnosed
+2026-06-14 (RFI #8 / sandbox):
+- Uploading a **5-byte** file "HELLO" → the attachment downloads as a **26-byte
+  ULID** (e.g. `01KV0C8X…`), not "HELLO". So it's not truncation — `attachments:[uuid]`
+  produces a **prostore *pointer*** attachment, not the file.
+- API-uploaded attachments come back `can_be_viewed: false`; **web-UI-uploaded files
+  on the same sandbox download fine** (RFI #6: 185 KB PNG + 351 KB PDF, `can_be_viewed: true`).
+  So the sandbox can store/serve files — our API path just isn't finalizing them.
+- The download `url` is a FAS v5 endpoint that 302s to a presigned S3 object; that
+  object holds the 26-byte pointer. (httpx doesn't forward the bearer cross-host on
+  redirect, so the proxy's S3 fetch is unauthenticated — correct.)
+- **Likely cause:** Procore's web upload runs a finalization step (prostore file
+  record → attach) that bare `attachments:[upload_uuid]` doesn't trigger; structured
+  forms (`{upload_uuid}`/`{uuid}`/`{upload_id}`) were rejected/ignored.
+- **Next:** research Procore's exact "attach an uploaded file to an RFI question"
+  finalization, or verify in **production** (sandbox may not run the file processor
+  for API uploads). The app now shows "may still be processing on Procore" instead of
+  a hard error, and the chip shows a friendly name instead of the storage key.
+- My earlier "validated" note was premature — I'd only confirmed the attachment
+  *appeared*, not that its bytes were retrievable.
 
 ## Response attachments — viewing them (validated live)
 

@@ -817,6 +817,7 @@ async def procore_update_rfi(rfi_id: str, body: RFISubmitBody):
             body.projectID,
             rfi_id,
             subject=body.subject,
+            question=body.question,
             due_date=body.dueDate,
             location=body.location,
             rfi_manager_id=body.rfiManagerProcoreID,
