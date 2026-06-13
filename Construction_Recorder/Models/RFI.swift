@@ -9,6 +9,24 @@ struct RFIResponseAttachment: Codable, Hashable, Identifiable, Sendable {
     var id: String
     var filename: String
     var contentType: String
+    /// Procore's `can_be_viewed`. API-uploaded files often stay false (still
+    /// processing / not retrievable) — the UI shows that instead of hanging.
+    var viewable: Bool
+
+    init(id: String, filename: String, contentType: String, viewable: Bool = true) {
+        self.id = id
+        self.filename = filename
+        self.contentType = contentType
+        self.viewable = viewable
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        filename = try c.decode(String.self, forKey: .filename)
+        contentType = try c.decode(String.self, forKey: .contentType)
+        viewable = try c.decodeIfPresent(Bool.self, forKey: .viewable) ?? true
+    }
 
     var isPDF: Bool { contentType.contains("pdf") || filename.lowercased().hasSuffix(".pdf") }
     var isImage: Bool { contentType.hasPrefix("image/") }
@@ -78,6 +96,10 @@ final class RFI: Identifiable {
     var costImpact: String
     var scheduleImpact: String
     var ballInCourt: String
+    // Procore parity fields (defaults keep existing stores migrating cleanly).
+    var isPrivate: Bool = false
+    var reference: String = ""
+    var rfiStage: String = ""
     var aiContextSummary: String
     var aiContextSource: String
     var aiContextRelatedRecordID: String?
@@ -102,6 +124,16 @@ final class RFI: Identifiable {
     var attachments: [Attachment]
 
     var id: UUID { localID }
+
+    /// The RFI number as the field user wants to read it: the project's prefix
+    /// (e.g. "RFI-") + the Procore number, zero-padded when numeric ("RFI-009").
+    /// Procore controls its own numbering, so the prefix is applied for display.
+    var displayNumber: String? {
+        guard let procoreNumber, !procoreNumber.isEmpty else { return nil }
+        let prefix = project?.rfiNumberPrefix ?? ""
+        if let n = Int(procoreNumber) { return prefix + String(format: "%03d", n) }
+        return prefix + procoreNumber
+    }
 
     var kind: RFIKind {
         get { RFIKind(rawValue: kindRawValue) ?? .question }
@@ -185,6 +217,9 @@ final class RFI: Identifiable {
         costImpact: String = "",
         scheduleImpact: String = "",
         ballInCourt: String = "",
+        isPrivate: Bool = false,
+        reference: String = "",
+        rfiStage: String = "",
         aiContextSummary: String = "",
         aiContextSource: String = "",
         aiContextRelatedRecordID: String? = nil,
@@ -224,6 +259,9 @@ final class RFI: Identifiable {
         self.costImpact = costImpact
         self.scheduleImpact = scheduleImpact
         self.ballInCourt = ballInCourt
+        self.isPrivate = isPrivate
+        self.reference = reference
+        self.rfiStage = rfiStage
         self.aiContextSummary = aiContextSummary
         self.aiContextSource = aiContextSource
         self.aiContextRelatedRecordID = aiContextRelatedRecordID

@@ -266,6 +266,11 @@ async def create_rfi(
     specification: str = "",
     drawing: str = "",
     location: str = "",
+    cost_code: str = "",
+    reference: str = "",
+    project_stage: str = "",
+    is_private: bool = False,
+    prefix: str = "",
 ) -> dict[str, Any]:
     # Procore requires a valid rfi_manager_id from the project's potential RFI
     # managers. Fall back to the first eligible manager when the app didn't pin one.
@@ -295,6 +300,16 @@ async def create_rfi(
         rfi["due_date"] = due_date
     if location:
         rfi["location"] = location
+    if cost_code:
+        rfi["cost_code"] = cost_code
+    if reference:
+        rfi["reference"] = reference
+    if project_stage:
+        rfi["project_stage"] = project_stage
+    if prefix:
+        rfi["prefix"] = prefix
+    if is_private:
+        rfi["private"] = True
     body = {"project_id": int_or_str(project_id), "rfi": rfi}
     return await _request(
         settings,
@@ -318,6 +333,11 @@ async def update_rfi(
     location: str | None = None,
     rfi_manager_id: str | None = None,
     assignee_ids: list[str] | None = None,
+    cost_code: str | None = None,
+    reference: str | None = None,
+    project_stage: str | None = None,
+    is_private: bool | None = None,
+    prefix: str | None = None,
 ) -> dict[str, Any]:
     # Patch the fields that are safe to change after creation. The question body
     # lives under `question` (same shape as create); patching it pushes the user's
@@ -335,6 +355,16 @@ async def update_rfi(
         rfi["rfi_manager_id"] = int_or_str(rfi_manager_id)
     if assignee_ids:
         rfi["assignee_ids"] = [int_or_str(a) for a in assignee_ids]
+    if cost_code is not None:
+        rfi["cost_code"] = cost_code
+    if reference is not None:
+        rfi["reference"] = reference
+    if project_stage is not None:
+        rfi["project_stage"] = project_stage
+    if prefix:
+        rfi["prefix"] = prefix
+    if is_private is not None:
+        rfi["private"] = is_private
 
     return await _request(
         settings,

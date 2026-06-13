@@ -157,6 +157,10 @@ struct RFISubmitRequest: Sendable {
     let costCode: String
     let costImpact: String
     let scheduleImpact: String
+    let isPrivate: Bool
+    let reference: String
+    let rfiStage: String
+    let numberPrefix: String
     let projectID: String?
     let companyID: String?
     let attachmentLocalIDs: [UUID]
@@ -181,6 +185,10 @@ struct RFISubmitRequest: Sendable {
         costCode: String = "",
         costImpact: String = "",
         scheduleImpact: String = "",
+        isPrivate: Bool = false,
+        reference: String = "",
+        rfiStage: String = "",
+        numberPrefix: String = "",
         projectID: String?,
         companyID: String?,
         attachmentLocalIDs: [UUID] = [],
@@ -204,6 +212,10 @@ struct RFISubmitRequest: Sendable {
         self.costCode = costCode
         self.costImpact = costImpact
         self.scheduleImpact = scheduleImpact
+        self.isPrivate = isPrivate
+        self.reference = reference
+        self.rfiStage = rfiStage
+        self.numberPrefix = numberPrefix
         self.projectID = projectID
         self.companyID = companyID
         self.attachmentLocalIDs = attachmentLocalIDs

@@ -315,6 +315,10 @@ class RFISubmitBody(BaseModel):
     costCode: str = ""
     costImpact: str = ""
     scheduleImpact: str = ""
+    isPrivate: bool = False
+    reference: str = ""
+    rfiStage: str = ""
+    numberPrefix: str = ""
     projectID: str | None = None
     companyID: str | None = None
     attachmentLocalIDs: list[str] = Field(default_factory=list)
@@ -380,6 +384,8 @@ def _entry_attachments(entry: dict[str, Any]) -> list[dict[str, Any]]:
             "id": str(att.get("id") or ""),
             "filename": name,
             "contentType": _guess_content_type(name),
+            # Procore sets can_be_viewed once the file is processed/retrievable.
+            "viewable": bool(att.get("can_be_viewed") or att.get("viewable")),
         })
     return out
 
@@ -777,11 +783,17 @@ async def procore_create_rfi(body: RFISubmitBody, request: Request):
             specification=body.specification,
             drawing=body.drawing,
             location=body.location,
+            cost_code=body.costCode,
+            reference=body.reference,
+            project_stage=body.rfiStage,
+            is_private=body.isPrivate,
+            prefix=body.numberPrefix,
         )
         rfi = created.get("rfi") if isinstance(created, dict) and "rfi" in created else created
         rfi = rfi or {}
         rfi_id = str(rfi.get("id") or "")
-        rfi_number = str(rfi.get("number") or rfi.get("full_number") or "")
+        # Prefer full_number (prefix + number, e.g. "RFI-008") for display.
+        rfi_number = str(rfi.get("full_number") or rfi.get("number") or "")
 
         if token_store.use_supabase(settings) and idem:
             try:
@@ -822,10 +834,15 @@ async def procore_update_rfi(rfi_id: str, body: RFISubmitBody):
             location=body.location,
             rfi_manager_id=body.rfiManagerProcoreID,
             assignee_ids=body.assigneeProcoreIDs,
+            cost_code=body.costCode,
+            reference=body.reference,
+            project_stage=body.rfiStage,
+            is_private=body.isPrivate,
+            prefix=body.numberPrefix,
         )
         rfi = updated.get("rfi") if isinstance(updated, dict) and "rfi" in updated else updated
         rfi = rfi or {}
-        return {"rfi": {"id": str(rfi.get("id") or rfi_id), "number": str(rfi.get("number") or rfi.get("full_number") or "")}}
+        return {"rfi": {"id": str(rfi.get("id") or rfi_id), "number": str(rfi.get("full_number") or rfi.get("number") or "")}}
     except ProcoreError as error:
         raise HTTPException(status_code=error.status_code, detail=_procore_detail(error)) from error
 

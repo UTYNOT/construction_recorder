@@ -142,8 +142,12 @@ struct ReviewRFIView: View {
                         ReviewField(title: "Specification", text: $rfi.specification, source: .obli)
                         ReviewField(title: "Drawing", text: $rfi.drawing, source: .fromNote)
                         ReviewField(title: "Responsible contractor", text: $rfi.responsibleContractor, source: .procore)
+                        ReviewField(title: "Cost code", text: $rfi.costCode, source: .procore)
                         ReviewField(title: "Cost impact", text: $rfi.costImpact, source: .obli)
                         ReviewField(title: "Schedule impact", text: $rfi.scheduleImpact, source: .fromNote)
+                        ReviewField(title: "RFI stage", text: $rfi.rfiStage, source: .procore)
+                        ReviewField(title: "Reference", text: $rfi.reference, source: .obli)
+                        PrivateToggleField(isPrivate: $rfi.isPrivate)
                     }
 
                     Text("Tap any field to edit before submitting.")
@@ -472,6 +476,26 @@ private struct ReviewTextField: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: ObliSpacing.controlRadius))
         }
+    }
+}
+
+/// Procore "Private" visibility flag — restricts the RFI to admins/manager/assignees.
+private struct PrivateToggleField: View {
+    @Binding var isPrivate: Bool
+
+    var body: some View {
+        Toggle(isOn: $isPrivate) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("PRIVATE")
+                    .font(ObliTypography.mono(11, weight: .semibold))
+                    .foregroundStyle(ObliColors.slate600)
+                Text("Only RFI admins, the manager, and assignees can see it")
+                    .font(ObliTypography.body(12))
+                    .foregroundStyle(ObliColors.slate400)
+            }
+        }
+        .tint(ObliColors.fieldGreen)
+        .frame(minHeight: ObliSpacing.tapTarget)
     }
 }
 

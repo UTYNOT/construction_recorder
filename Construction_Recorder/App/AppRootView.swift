@@ -128,6 +128,9 @@ struct AppRootView: View {
             }
             .background(ObliColors.slate50.ignoresSafeArea())
         }
+        // Honor the user's text-size setting, but cap growth so dense RFI layouts
+        // (pickers, sync rows) stay usable at the largest accessibility sizes.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .alert("Local save failed", isPresented: persistenceErrorBinding) {
             Button("OK", role: .cancel) {}
         } message: {

@@ -176,6 +176,15 @@ private struct ProjectDefaultsCard: View {
 
                 DefaultTextField(label: "Default responsible contractor", text: $project.defaultResponsibleContractor, onCommit: onSave)
                 DefaultTextField(label: "Default spec section", text: $project.defaultSpecification, onCommit: onSave)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    DefaultTextField(label: "RFI number prefix", text: $project.rfiNumberPrefix, placeholder: "e.g. RFI-", onCommit: onSave)
+                    if !project.rfiNumberPrefix.isEmpty {
+                        Text("New RFIs will read like \(project.rfiNumberPrefix)032 — Procore fills the number.")
+                            .font(ObliTypography.body(12))
+                            .foregroundStyle(ObliColors.slate400)
+                    }
+                }
             }
         }
     }
@@ -312,12 +321,13 @@ private struct FlowChips: View {
 private struct DefaultTextField: View {
     var label: String
     @Binding var text: String
+    var placeholder: String = "None"
     var onCommit: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             DefaultCaption(label)
-            TextField("None", text: $text)
+            TextField(placeholder, text: $text)
                 .textFieldStyle(.plain)
                 .font(ObliTypography.body(15))
                 .onChange(of: text) { onCommit() }

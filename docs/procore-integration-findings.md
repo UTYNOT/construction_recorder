@@ -112,6 +112,16 @@ The flow that actually works (`procore_client.upload_rfi_attachment`, validated
    - Evidence lands on the RFI **Request** (the question), matching the web UI's
      "Request → Attachments" field.
 
+### RFI field write support (probed live 2026-06-14, RFI #9 / sandbox)
+On `create_rfi`/`update_rfi`, of the fields we tried:
+- ✅ **`private`** (bool) and **`reference`** (string) take and read back.
+- ❌ **`prefix`** is **ignored** — Procore controls RFI numbering at the project level; you can't set a per-RFI prefix via the API. → The app applies the prefix **for display only** (`RFI.displayNumber` = project `rfiNumberPrefix` + zero-padded number, e.g. "RFI-009").
+- ❌ **`cost_code`** and **`project_stage`** as **strings** are ignored — these are **ID references** (need `cost_code_id` / a project-stage id from per-project lists). Surfaced as **app-local** fields for now; true Procore sync needs ID pickers (deferred).
+- Full RFI field list (for future parity work): `received_from`, `distribution_list`, `priority`, `project_stage`, `cost_code`, `reference`, `private`, `drawing_number`, `specification_section`, `prefix`, `full_number`, `custom_fields`, `custom_textfield_1/2`.
+
+### ⚠️ Open: no RFI attachment delete endpoint
+`DELETE /rest/v1.0/projects/{pid}/rfis/{id}/attachments/{aid}` (and `…/rfi_attachments/{aid}`) both **404**. The write API only **appends** question attachments (`attachments:[uuid]`), with no documented "set/remove". So **delete-on-Procore isn't feasible** via the API found — the app deletes the local copy only (and it's moot until the upload-bytes issue below is fixed). Needs Procore research if attachment removal is required.
+
 ### ⚠️ Open: API-uploaded attachments aren't viewable (prostore pointer)
 
 The attachment **appears** on the RFI, but its bytes don't render. Diagnosed

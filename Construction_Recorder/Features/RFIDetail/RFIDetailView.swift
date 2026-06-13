@@ -52,7 +52,7 @@ struct RFIDetailView: View {
                 .foregroundStyle(ObliColors.slate600)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(rfi.procoreNumber ?? "New RFI")
+                    Text(rfi.displayNumber ?? "New RFI")
                         .font(ObliTypography.title())
                     Text(rfi.project?.name ?? "Project")
                         .font(ObliTypography.mono(11))
@@ -90,6 +90,16 @@ struct RFIDetailView: View {
                                 .font(ObliTypography.body(15))
                                 .foregroundStyle(ObliColors.slate800)
                                 .lineSpacing(4)
+
+                            // The request's Procore attachments live with the question
+                            // (matches Procore's "Request → Attachments").
+                            ForEach(questionAttachments) { attachment in
+                                AttachmentChip(
+                                    attachment: attachment,
+                                    isLoading: loadingAttachmentID == attachment.id,
+                                    action: { openAttachment(attachment) }
+                                )
+                            }
                         }
                     }
 
@@ -103,7 +113,11 @@ struct RFIDetailView: View {
                                 if !rfi.location.isEmpty { InfoRow(label: "Location", value: rfi.location, icon: "mappin.and.ellipse") }
                                 if !rfi.specification.isEmpty { InfoRow(label: "Spec section", value: rfi.specification, icon: "doc.text") }
                                 if !rfi.drawing.isEmpty { InfoRow(label: "Drawing", value: rfi.drawing, icon: "ruler") }
+                                if !rfi.costCode.isEmpty { InfoRow(label: "Cost code", value: rfi.costCode, icon: "number") }
+                                if !rfi.rfiStage.isEmpty { InfoRow(label: "RFI stage", value: rfi.rfiStage, icon: "flag") }
+                                if !rfi.reference.isEmpty { InfoRow(label: "Reference", value: rfi.reference, icon: "link") }
                                 if !rfi.ballInCourt.isEmpty { InfoRow(label: "Ball in court", value: rfi.ballInCourt, icon: "person.fill") }
+                                if rfi.isPrivate { InfoRow(label: "Visibility", value: "Private", icon: "lock.fill") }
                             }
                         }
                     }
@@ -284,8 +298,14 @@ struct RFIDetailView: View {
         }
     }
 
+    /// Attachments on the original question (the request's Procore files).
+    private var questionAttachments: [RFIResponseAttachment] {
+        rfi.thread.first(where: { $0.isQuestion })?.attachments ?? []
+    }
+
     private var hasProjectContext: Bool {
         !rfi.location.isEmpty || !rfi.specification.isEmpty || !rfi.drawing.isEmpty || !rfi.ballInCourt.isEmpty
+            || !rfi.costCode.isEmpty || !rfi.rfiStage.isEmpty || !rfi.reference.isEmpty || rfi.isPrivate
     }
 
     private var shouldShowContextCard: Bool {
@@ -326,28 +346,34 @@ private struct ConversationCard: View {
         commentText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    // Replies only — the question itself lives in its own card above, so this
+    // section is purely the back-and-forth with the office.
+    private var replies: [RFIThreadEntry] {
+        rfi.thread.filter { !$0.isQuestion }
+    }
+
     var body: some View {
         ObliCard {
             VStack(alignment: .leading, spacing: ObliSpacing.md) {
-                Text("Conversation")
+                Text("Responses")
                     .font(ObliTypography.mono(11, weight: .semibold))
                     .foregroundStyle(ObliColors.slate600)
 
-                if rfi.thread.isEmpty {
+                if replies.isEmpty {
                     if !rfi.responseText.isEmpty {
                         ThreadBubble(author: rfi.responseAuthor.isEmpty ? "Procore" : rfi.responseAuthor, text: rfi.responseText, isQuestion: false, date: rfi.respondedAt)
                     } else {
-                        Text("No replies yet. Add a comment for the office, or refresh to pull the latest from Procore.")
+                        Text("No responses yet. Add a comment for the office, or refresh to pull the latest from Procore.")
                             .font(ObliTypography.body(13))
                             .foregroundStyle(ObliColors.slate600)
                             .lineSpacing(3)
                     }
                 } else {
-                    ForEach(rfi.thread) { entry in
+                    ForEach(replies) { entry in
                         ThreadBubble(
-                            author: entry.author.isEmpty ? (entry.isQuestion ? "Question" : "Procore") : entry.author,
+                            author: entry.author.isEmpty ? "Procore" : entry.author,
                             text: entry.body,
-                            isQuestion: entry.isQuestion,
+                            isQuestion: false,
                             date: entry.createdAt,
                             attachments: entry.attachments,
                             loadingAttachmentID: loadingAttachmentID,
@@ -444,17 +470,26 @@ private struct AttachmentChip: View {
                 if isLoading {
                     ProgressView().controlSize(.small).tint(ObliColors.blueprintBlue)
                 } else {
-                    Image(systemName: icon)
-                        .foregroundStyle(ObliColors.blueprintBlue)
+                    Image(systemName: attachment.viewable ? icon : "clock")
+                        .foregroundStyle(attachment.viewable ? ObliColors.blueprintBlue : ObliColors.slate400)
                 }
-                Text(attachment.displayName)
-                    .font(ObliTypography.body(13, weight: .medium))
-                    .foregroundStyle(ObliColors.slate800)
-                    .lineLimit(1)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(attachment.displayName)
+                        .font(ObliTypography.body(13, weight: .medium))
+                        .foregroundStyle(attachment.viewable ? ObliColors.slate800 : ObliColors.slate600)
+                        .lineLimit(1)
+                    if !attachment.viewable {
+                        Text("Processing on Procore")
+                            .font(ObliTypography.mono(10))
+                            .foregroundStyle(ObliColors.slate400)
+                    }
+                }
                 Spacer(minLength: 0)
-                Image(systemName: "eye")
-                    .font(.system(size: 13))
-                    .foregroundStyle(ObliColors.slate400)
+                if attachment.viewable {
+                    Image(systemName: "eye")
+                        .font(.system(size: 13))
+                        .foregroundStyle(ObliColors.slate400)
+                }
             }
             .padding(.horizontal, ObliSpacing.md)
             .frame(minHeight: ObliSpacing.tapTarget)
@@ -466,7 +501,7 @@ private struct AttachmentChip: View {
             .clipShape(RoundedRectangle(cornerRadius: ObliSpacing.controlRadius))
         }
         .buttonStyle(.plain)
-        .disabled(isLoading)
+        .disabled(isLoading || !attachment.viewable)
     }
 }
 

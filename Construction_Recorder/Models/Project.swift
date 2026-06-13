@@ -19,6 +19,8 @@ final class Project: Identifiable {
     var defaultLocation: String = ""
     var defaultResponsibleContractor: String = ""
     var defaultSpecification: String = ""
+    /// Optional RFI number prefix (e.g. "RFI-"); Procore auto-numbers and returns full_number.
+    var rfiNumberPrefix: String = ""
     var lastSyncAt: Date?
     var createdAt: Date
     var updatedAt: Date
@@ -51,6 +53,7 @@ final class Project: Identifiable {
         defaultLocation: String = "",
         defaultResponsibleContractor: String = "",
         defaultSpecification: String = "",
+        rfiNumberPrefix: String = "",
         lastSyncAt: Date? = nil,
         createdAt: Date = Date(),
         updatedAt: Date = Date(),
@@ -73,6 +76,7 @@ final class Project: Identifiable {
         self.defaultLocation = defaultLocation
         self.defaultResponsibleContractor = defaultResponsibleContractor
         self.defaultSpecification = defaultSpecification
+        self.rfiNumberPrefix = rfiNumberPrefix
         self.lastSyncAt = lastSyncAt
         self.createdAt = createdAt
         self.updatedAt = updatedAt

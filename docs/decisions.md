@@ -8,6 +8,18 @@ agent could reasonably get wrong.**
 
 ---
 
+### RFI detail: one question, replies-only conversation, honest attachments
+- **Decision:** The detail screen shows a single **Question** card (the question + its Procore request attachments as chips); the old "Conversation" card became **Responses** (replies only + composer) — no more duplicated/stale question bubble. Attachment chips show **"Processing on Procore"** + are disabled when `can_be_viewed` is false (API-uploaded files), and downloads have a 20s timeout, so opening never hangs.
+- **Why:** the standalone Question card and the conversation's first bubble disagreed after an edit, and opening a non-viewable (pointer) attachment hung.
+
+### RFI number prefix is display-only; core fields partially sync
+- **Decision:** `Project.rfiNumberPrefix` (Settings) drives `RFI.displayNumber` (prefix + zero-padded Procore number, "RFI-009") **in the app** — Procore controls its own numbering and ignores a per-RFI `prefix`. Added **Private** (toggle) + **Reference** (text) which **do** sync to Procore (validated). **Cost Code** + **RFI Stage** are surfaced as app fields but are Procore **ID references** (not free strings) so they don't push yet — documented for an ID-picker follow-up.
+- **Why:** the user wanted "RFI-032" formatting + Procore field parity; this delivers what Procore actually supports and is honest about the rest. Delete-on-Procore was dropped: Procore exposes **no attachment delete endpoint** (404), so local delete stays local. See findings doc.
+
+### App-wide Dynamic Type
+- **Decision:** `ObliTypography` scales every helper with the user's iOS text size via `UIFontMetrics` (keeping designed base sizes), capped at the app root with `.dynamicTypeSize(...accessibility2)` so dense layouts hold.
+- **Why:** accessibility for field users who increase system text size.
+
 ### Edits sync the question text; sync history speaks plain English
 - **Decision:** `update_rfi` now also PATCHes `rfi.question.body` (validated: syncs to Procore and preserves the question's attachments), so editing an RFI in the app pushes the reworded question. The detail "Sync history"/timeline shows friendly phrases ("Submitted to Procore", "Pushed your edits", "Checked for office updates", "Uploaded a photo") + a plain state ("Done"/"Failed"), not internal op names or "Fetch Procore status for …" payload strings. Response-attachment chips show a friendly `displayName` (Photo/PDF/Attachment) instead of the prostore storage key.
 - **Why:** the user reported edits not syncing and the sync trail reading as cryptic clutter.

@@ -41,7 +41,7 @@ def test_map_status_includes_thread_attachments():
     thread = _map_status(rfi)["data"]["thread"]
     assert thread[0]["attachments"] == []  # the question
     answer_atts = thread[1]["attachments"]
-    assert answer_atts == [{"id": "99", "filename": "detail.pdf", "contentType": "application/pdf"}]
+    assert answer_atts == [{"id": "99", "filename": "detail.pdf", "contentType": "application/pdf", "viewable": False}]
 
 
 def test_entry_attachments_prefers_filename_then_name():

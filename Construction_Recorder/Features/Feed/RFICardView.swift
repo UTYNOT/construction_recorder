@@ -27,7 +27,7 @@ struct RFICardView: View {
                 HStack {
                     ObliBadge(title: rfi.status.rawValue, tone: badgeTone)
 
-                    if let number = rfi.procoreNumber {
+                    if let number = rfi.displayNumber {
                         Text(number)
                             .font(ObliTypography.mono(12, weight: .semibold))
                             .foregroundStyle(ObliColors.slate600)

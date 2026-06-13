@@ -153,7 +153,9 @@ struct BackendAPIService: ProcoreAPIClient, SpeechTranscriptionService, RFIExtra
             throw BackendAPIError.invalidURL
         }
 
-        let request = try await authenticated(URLRequest(url: url))
+        var baseRequest = URLRequest(url: url)
+        baseRequest.timeoutInterval = 20 // fail fast instead of hanging on a stuck file
+        let request = try await authenticated(baseRequest)
         let (data, response) = try await urlSession.data(for: request)
         guard let httpResponse = response as? HTTPURLResponse else {
             throw BackendAPIError.invalidResponse
@@ -347,6 +349,10 @@ private struct RFISubmitRequestBody: Encodable {
     let costCode: String
     let costImpact: String
     let scheduleImpact: String
+    let isPrivate: Bool
+    let reference: String
+    let rfiStage: String
+    let numberPrefix: String
     let projectID: String?
     let companyID: String?
     let attachmentLocalIDs: [UUID]
@@ -371,6 +377,10 @@ private struct RFISubmitRequestBody: Encodable {
         self.costCode = request.costCode
         self.costImpact = request.costImpact
         self.scheduleImpact = request.scheduleImpact
+        self.isPrivate = request.isPrivate
+        self.reference = request.reference
+        self.rfiStage = request.rfiStage
+        self.numberPrefix = request.numberPrefix
         self.projectID = request.projectID
         self.companyID = request.companyID
         self.attachmentLocalIDs = request.attachmentLocalIDs
@@ -670,7 +680,8 @@ private struct BackendResponseAttachment: Decodable {
         domainValue = RFIResponseAttachment(
             id: container.string(for: "id") ?? "",
             filename: filename,
-            contentType: container.string(for: "contentType") ?? container.string(for: "content_type") ?? ""
+            contentType: container.string(for: "contentType") ?? container.string(for: "content_type") ?? "",
+            viewable: container.bool(for: "viewable") ?? true
         )
     }
 }
