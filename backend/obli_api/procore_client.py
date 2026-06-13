@@ -319,10 +319,14 @@ async def get_rfi(settings: Settings, company_id: str, project_id: str, rfi_id: 
     )
 
 
-# NOTE: Procore RFI attachment upload is not yet validated — the v1.0
-# /rfis/{id}/attachments path 404s on the sandbox. Procore typically requires a
-# prostore upload + attaching the response UUID, or attachments on a reply.
-# This path needs sandbox validation before relying on it.
+# Validated on the sandbox (2026-06-13). The naive /rfis/{id}/attachments path
+# 404s; the real flow is Procore's File Uploads service:
+#   1. POST /rest/v1.1/companies/{cid}/uploads -> {uuid, url, fields} (signed S3 form)
+#   2. POST the file to that S3 url with the returned fields (no auth, file last)
+#   3. PATCH the RFI's question with attachments:[uuid] (the question BODY is
+#      required or Procore rejects with "body can't be blank"). This appends to
+#      the RFI Request's attachments (top-level rfi.attachments is ignored, and a
+#      reply silently drops these fields).
 async def upload_rfi_attachment(
     settings: Settings,
     company_id: str,
@@ -332,15 +336,44 @@ async def upload_rfi_attachment(
     content: bytes,
     mime_type: str,
 ) -> dict[str, Any]:
-    files = {"attachments[]": (filename, content, mime_type)}
-    return await _request(
+    # 1. Reserve an upload slot.
+    upload = await _request(
         settings,
         "POST",
-        f"/rest/v1.0/projects/{project_id}/rfis/{rfi_id}/attachments",
+        f"/rest/v1.1/companies/{company_id}/uploads",
+        company_id=company_id,
+        json_body={"response_filename": filename, "response_content_type": mime_type},
+    )
+    upload_uuid = upload.get("uuid")
+    s3_url = upload.get("url")
+    s3_fields = upload.get("fields") or {}
+    if not upload_uuid or not s3_url:
+        raise ProcoreError(502, "upload_init_failed", "Procore did not return an upload slot.")
+
+    # 2. Push the bytes straight to S3 using the signed form (no bearer token).
+    async with httpx.AsyncClient(timeout=120) as client:
+        s3_response = await client.post(s3_url, data=s3_fields, files={"file": (filename, content, mime_type)})
+    if s3_response.status_code not in (200, 201, 204):
+        raise ProcoreError(502, "upload_storage_failed", f"Storage upload failed (HTTP {s3_response.status_code}).")
+
+    # 3. Attach to the RFI's question. The body is required on a question update.
+    rfi = await get_rfi(settings, company_id, project_id, rfi_id)
+    question = (rfi.get("questions") or [{}])[0] if isinstance(rfi, dict) else {}
+    body = question.get("plain_text_body") or question.get("body") or ""
+    await _request(
+        settings,
+        "PATCH",
+        f"/rest/v1.0/projects/{project_id}/rfis/{rfi_id}",
         company_id=company_id,
         params={"company_id": company_id},
-        files=files,
+        json_body={"rfi": {"question": {"body": body, "attachments": [upload_uuid]}}},
     )
+
+    # Return the newest question attachment id so the app can record it.
+    updated = await get_rfi(settings, company_id, project_id, rfi_id)
+    attachments = ((updated.get("questions") or [{}])[0].get("attachments") or []) if isinstance(updated, dict) else []
+    newest = attachments[-1] if attachments else {}
+    return {"id": str(newest.get("id") or upload_uuid)}
 
 
 def int_or_str(value: str) -> Any:

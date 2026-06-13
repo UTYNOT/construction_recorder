@@ -8,9 +8,13 @@ struct ReviewRFIView: View {
         case logNoteInstead
         case preview
         case saveChanges
+        case addAttachment(URL)
+        case replaceAttachment(UUID, URL)
+        case deleteAttachment(Attachment)
     }
 
     @Bindable var rfi: RFI
+    var attachmentStore: AttachmentStore
     var rfiManagers: [DirectoryPerson] = []
     var assigneePeople: [DirectoryPerson] = []
     var savedLocations: [String] = []
@@ -67,9 +71,14 @@ struct ReviewRFIView: View {
                     ReviewField(title: "Subject", text: $rfi.subject, isRequired: true, source: .fromNote)
                     ReviewTextField(title: "Question", text: $rfi.question, isRequired: true, source: .obli)
 
-                    if !rfi.attachments.isEmpty {
-                        AttachmentEvidenceCard(attachments: rfi.attachments)
-                    }
+                    AttachmentsEditor(
+                        attachments: rfi.attachments,
+                        attachmentStore: attachmentStore,
+                        projectID: rfi.project?.localID,
+                        onAdd: { onAction(.addAttachment($0)) },
+                        onReplace: { onAction(.replaceAttachment($0, $1)) },
+                        onDelete: { onAction(.deleteAttachment($0)) }
+                    )
 
                     VStack(alignment: .leading, spacing: ObliSpacing.md) {
                         Label(
@@ -462,47 +471,6 @@ private struct ReviewTextField: View {
                     .stroke(ObliColors.slate200, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: ObliSpacing.controlRadius))
-        }
-    }
-}
-
-private struct AttachmentEvidenceCard: View {
-    var attachments: [Attachment]
-
-    var body: some View {
-        ObliCard {
-            VStack(alignment: .leading, spacing: ObliSpacing.md) {
-                HStack {
-                    Label("Evidence", systemImage: "photo.on.rectangle")
-                        .font(ObliTypography.mono(11, weight: .semibold))
-                        .foregroundStyle(ObliColors.slate600)
-                    Spacer()
-                    ObliBadge(title: "\(attachments.count)", tone: .blue)
-                }
-
-                ForEach(attachments) { attachment in
-                    HStack(spacing: ObliSpacing.md) {
-                        AttachmentThumbnail(
-                            localFilePath: attachment.localFilePath,
-                            thumbnailPath: attachment.thumbnailPath,
-                            mimeType: attachment.mimeType
-                        )
-
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Jobsite photo")
-                                .font(ObliTypography.body(13, weight: .medium))
-                                .foregroundStyle(ObliColors.slate800)
-                                .lineLimit(1)
-
-                            Text(attachment.uploadState.rawValue)
-                                .font(ObliTypography.mono(11))
-                                .foregroundStyle(ObliColors.slate600)
-                        }
-
-                        Spacer()
-                    }
-                }
-            }
         }
     }
 }

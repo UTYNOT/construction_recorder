@@ -109,17 +109,13 @@ struct RFIDetailView: View {
                     }
 
                     if !rfi.attachments.isEmpty {
-                        ObliCard {
-                            VStack(alignment: .leading, spacing: ObliSpacing.md) {
-                                Text("Evidence")
-                                    .font(ObliTypography.mono(11, weight: .semibold))
-                                    .foregroundStyle(ObliColors.slate600)
-
-                                ForEach(rfi.attachments) { attachment in
-                                    AttachmentStatusRow(attachment: attachment)
-                                }
-                            }
-                        }
+                        AttachmentsEditor(
+                            title: "EVIDENCE",
+                            attachments: rfi.attachments,
+                            attachmentStore: nil,
+                            projectID: nil,
+                            allowsEditing: false
+                        )
                     }
 
                     if isInProcore {
@@ -459,45 +455,6 @@ private struct AttachmentChip: View {
         }
         .buttonStyle(.plain)
         .disabled(isLoading)
-    }
-}
-
-private struct AttachmentStatusRow: View {
-    var attachment: Attachment
-
-    private var stateTone: ObliBadge.Tone {
-        switch attachment.uploadState {
-        case .local, .readyToUpload: .amber
-        case .uploading: .yellow
-        case .uploaded: .green
-        case .failed: .red
-        }
-    }
-
-    var body: some View {
-        HStack(spacing: ObliSpacing.md) {
-            AttachmentThumbnail(
-                localFilePath: attachment.localFilePath,
-                thumbnailPath: attachment.thumbnailPath,
-                mimeType: attachment.mimeType
-            )
-
-            VStack(alignment: .leading, spacing: 5) {
-                Text("Jobsite photo")
-                    .font(ObliTypography.body(13, weight: .medium))
-                    .foregroundStyle(ObliColors.slate800)
-                    .lineLimit(1)
-
-                HStack(spacing: ObliSpacing.sm) {
-                    ObliBadge(title: attachment.uploadState.rawValue, tone: stateTone, showsDot: true)
-                    if let procoreAttachmentID = attachment.procoreAttachmentID {
-                        ObliTag(title: procoreAttachmentID, systemImage: "paperclip")
-                    }
-                }
-            }
-
-            Spacer()
-        }
     }
 }
 

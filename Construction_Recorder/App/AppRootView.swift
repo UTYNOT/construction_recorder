@@ -88,6 +88,7 @@ struct AppRootView: View {
                 case .review(let rfi):
                     ReviewRFIView(
                         rfi: rfi,
+                        attachmentStore: environment.attachmentStore,
                         rfiManagers: settingsManagers,
                         assigneePeople: settingsAssignees,
                         savedLocations: rfi.project?.savedLocations ?? [],
@@ -307,6 +308,21 @@ struct AppRootView: View {
         voiceNote.segments.forEach(modelContext.delete)
         modelContext.delete(voiceNote)
         saveContext("delete recording")
+    }
+
+    /// Removes a photo from its note/RFI and deletes the local file. Pre-submit
+    /// this fully discards it; if it was already uploaded, the Procore copy stays
+    /// (we only drop the local reference) — there's no Procore un-attach here.
+    private func deleteAttachment(_ attachment: Attachment) {
+        let path = attachment.localFilePath
+        let thumb = attachment.thumbnailPath
+        attachment.voiceNote?.updatedAt = Date()
+        attachment.rfi?.updatedAt = Date()
+        modelContext.delete(attachment)
+        if saveContext("delete attachment") {
+            if !path.isEmpty { try? FileManager.default.removeItem(atPath: path) }
+            if let thumb, !thumb.isEmpty { try? FileManager.default.removeItem(atPath: thumb) }
+        }
     }
 
     /// Deletes an RFI and its local fields/sync jobs (independent of its recording).
@@ -667,6 +683,8 @@ struct AppRootView: View {
             if saveContext("replace photo with markup"), oldPath != localURL.path {
                 try? FileManager.default.removeItem(atPath: oldPath)
             }
+        case .deleteAttachment(let attachment):
+            deleteAttachment(attachment)
         case .continueToReview:
             guard let project = voiceNote.project else { return }
             voiceNoteMessage = nil
@@ -796,6 +814,34 @@ struct AppRootView: View {
             if saveContext("save RFI before preview") {
                 router.push(.preview(rfi))
             }
+        case .addAttachment(let url):
+            guard let project = rfi.project else { return }
+            // Evidence added during review attaches straight to the RFI (not the
+            // recording) — the inverse relationship keeps it consistent.
+            let attachment = Attachment(
+                localFilePath: url.path,
+                mimeType: "image/jpeg",
+                uploadState: .local,
+                projectName: project.name,
+                uploadedBy: environment.currentUser?.displayName ?? "Sam Carter",
+                rfi: rfi
+            )
+            modelContext.insert(attachment)
+            rfi.updatedAt = Date()
+            saveContext("attach photo to RFI")
+        case .replaceAttachment(let attachmentID, let url):
+            guard let attachment = rfi.attachments.first(where: { $0.localID == attachmentID }) else { return }
+            let oldPath = attachment.localFilePath
+            attachment.localFilePath = url.path
+            attachment.thumbnailPath = nil
+            attachment.uploadState = .local
+            attachment.procoreAttachmentID = nil
+            rfi.updatedAt = Date()
+            if saveContext("replace RFI photo"), oldPath != url.path {
+                try? FileManager.default.removeItem(atPath: oldPath)
+            }
+        case .deleteAttachment(let attachment):
+            deleteAttachment(attachment)
         }
     }
 
