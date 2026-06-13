@@ -659,13 +659,19 @@ struct AppRootView: View {
                     ? (try? await environment.contextService.retrieveContext(for: voiceNote.transcript, project: context))
                     : nil
 
-                // One transcript → one RFI draft: if this note already produced a
-                // draft, replace it (re-derives from the edited transcript) instead
-                // of creating a duplicate. Submitted RFIs are left untouched.
-                if let staleDraft = RFIDraftFactory.linkedDraft(associatedRFILocalID: voiceNote.associatedRFILocalID, in: rfis) {
-                    staleDraft.fields.forEach(modelContext.delete)
-                    syncJobRecords.filter { $0.entityLocalID == staleDraft.localID }.forEach(modelContext.delete)
-                    modelContext.delete(staleDraft)
+                // One note → one RFI. If this note already has a linked RFI:
+                //  - still a draft → replace it (re-derive from the edited transcript)
+                //  - already submitted → open it; never create a duplicate.
+                if let linked = rfis.first(where: { $0.localID == voiceNote.associatedRFILocalID }) {
+                    if linked.status == .draft {
+                        linked.fields.forEach(modelContext.delete)
+                        syncJobRecords.filter { $0.entityLocalID == linked.localID }.forEach(modelContext.delete)
+                        modelContext.delete(linked)
+                    } else {
+                        voiceNoteMessage = nil
+                        router.push(.detail(linked))
+                        return
+                    }
                 }
 
                 let rfi = makeDraftRFI(from: voiceNote, project: project, extractedFields: extractedFields, directoryDefaults: directoryDefaults)
@@ -861,6 +867,10 @@ struct AppRootView: View {
                     await syncJob(job)
                 }
             }
+        case .reopen:
+            rfi.status = rfi.responseText.isEmpty ? .awaitingResponse : .responded
+            rfi.updatedAt = Date()
+            saveContext("reopen RFI")
         case .logNote:
             cameFromDetailForNote = true
             router.push(.logNote(rfi))

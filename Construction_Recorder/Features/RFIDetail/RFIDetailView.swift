@@ -5,6 +5,7 @@ struct RFIDetailView: View {
         case retrySync
         case refreshStatus
         case markClosed
+        case reopen
         case logNote
     }
 
@@ -181,6 +182,8 @@ struct RFIDetailView: View {
                         onAction(.markClosed)
                     case .awaitingResponse, .synced:
                         onAction(.refreshStatus)
+                    case .closed:
+                        onAction(.reopen)
                     default:
                         break
                     }
@@ -202,7 +205,7 @@ struct RFIDetailView: View {
         case .responded: "Mark closed"
         case .awaitingResponse, .synced: "Refresh Procore status"
         case .draft, .inReview: "Awaiting review"
-        default: "Refresh Procore status"
+        case .closed: "Reopen RFI"
         }
     }
 
@@ -213,13 +216,13 @@ struct RFIDetailView: View {
         case .responded: "checkmark"
         case .awaitingResponse, .synced: "arrow.triangle.2.circlepath"
         case .draft, .inReview: "doc.text.magnifyingglass"
-        default: "arrow.triangle.2.circlepath"
+        case .closed: "arrow.uturn.backward"
         }
     }
 
     private var primaryActionIsDisabled: Bool {
         switch rfi.status {
-        case .syncing, .draft, .inReview, .closed:
+        case .syncing, .draft, .inReview:
             true
         default:
             false

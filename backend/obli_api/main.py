@@ -167,11 +167,21 @@ async def _create_openai_transcription(
 ) -> dict[str, object]:
     filename = audio.filename or "voice-note.m4a"
     content_type = audio.content_type or "application/octet-stream"
+    # Bias the model toward construction/RFI vocabulary and English, which makes
+    # short jobsite clips (incl. appended takes) transcribe far more reliably.
     async with httpx.AsyncClient(timeout=120) as client:
         response = await client.post(
             "https://api.openai.com/v1/audio/transcriptions",
             headers={"Authorization": f"Bearer {api_key}"},
-            data={"model": model},
+            data={
+                "model": model,
+                "language": "en",
+                "prompt": (
+                    "Construction jobsite voice note for a Procore RFI (request for information). "
+                    "May mention room and grid numbers (e.g. A403, Grid C4), drawings, spec sections, "
+                    "rebar, embed plates, sleeves, and a question for the design team."
+                ),
+            },
             files={"file": (filename, audio_bytes, content_type)},
         )
         response.raise_for_status()

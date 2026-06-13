@@ -141,51 +141,74 @@ struct ProjectFeedView: View {
     }
 
     private var activityTab: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: ObliSpacing.lg) {
-                if recordings.isEmpty && rfis.isEmpty {
-                    emptyState
-                }
-
-                if !recordings.isEmpty {
-                    section(title: "RECORDINGS") {
-                        ForEach(recordings) { note in
-                            Button {
-                                onAction(.openVoiceNote(note))
-                            } label: {
-                                VoiceNoteRow(note: note)
-                            }
-                            .buttonStyle(.plain)
-                            .contextMenu {
-                                Button("Delete recording", systemImage: "trash", role: .destructive) {
+        Group {
+            if recordings.isEmpty && rfis.isEmpty {
+                ScrollView { emptyState.padding(ObliSpacing.lg) }
+            } else {
+                List {
+                    if !recordings.isEmpty {
+                        Section {
+                            ForEach(recordings) { note in
+                                activityRow(deleteLabel: "Delete recording") {
+                                    onAction(.openVoiceNote(note))
+                                } label: {
+                                    VoiceNoteRow(note: note)
+                                } delete: {
                                     pendingDelete = .voiceNote(note)
                                 }
                             }
-                        }
+                        } header: { sectionHeader("RECORDINGS") }
                     }
-                }
 
-                if !rfis.isEmpty {
-                    section(title: "RFIS") {
-                        ForEach(rfis) { rfi in
-                            Button {
-                                onAction(.openRFI(rfi))
-                            } label: {
-                                RFICardView(rfi: rfi)
-                            }
-                            .buttonStyle(.plain)
-                            .contextMenu {
-                                Button("Delete RFI", systemImage: "trash", role: .destructive) {
+                    if !rfis.isEmpty {
+                        Section {
+                            ForEach(rfis) { rfi in
+                                activityRow(deleteLabel: "Delete RFI") {
+                                    onAction(.openRFI(rfi))
+                                } label: {
+                                    RFICardView(rfi: rfi)
+                                } delete: {
                                     pendingDelete = .rfi(rfi)
                                 }
                             }
-                        }
+                        } header: { sectionHeader("RFIS") }
                     }
                 }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .environment(\.defaultMinListRowHeight, 1)
             }
-            .padding(ObliSpacing.lg)
-            .padding(.bottom, ObliSpacing.xl)
         }
+    }
+
+    /// A swipe-to-delete row that stays card-styled (clear list chrome).
+    private func activityRow<RowContent: View>(
+        deleteLabel: String,
+        open: @escaping () -> Void,
+        @ViewBuilder label: () -> RowContent,
+        delete: @escaping () -> Void
+    ) -> some View {
+        Button(action: open) { label() }
+            .buttonStyle(.plain)
+            .listRowSeparator(.hidden)
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets(top: 6, leading: ObliSpacing.lg, bottom: 6, trailing: ObliSpacing.lg))
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                Button(role: .destructive, action: delete) {
+                    Label("Delete", systemImage: "trash")
+                }
+            }
+            .contextMenu {
+                Button(deleteLabel, systemImage: "trash", role: .destructive, action: delete)
+            }
+    }
+
+    private func sectionHeader(_ title: String) -> some View {
+        Text(title)
+            .font(ObliTypography.mono(11, weight: .semibold))
+            .foregroundStyle(ObliColors.slate600)
+            .textCase(nil)
+            .listRowInsets(EdgeInsets(top: ObliSpacing.md, leading: ObliSpacing.lg, bottom: 4, trailing: ObliSpacing.lg))
     }
 
     private var emptyState: some View {
@@ -203,16 +226,6 @@ struct ProjectFeedView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, ObliSpacing.xl)
-    }
-
-    @ViewBuilder
-    private func section<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: ObliSpacing.md) {
-            Text(title)
-                .font(ObliTypography.mono(11, weight: .semibold))
-                .foregroundStyle(ObliColors.slate600)
-            content()
-        }
     }
 
     private func headerButton(systemImage: String, action: @escaping () -> Void) -> some View {
