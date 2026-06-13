@@ -7,31 +7,53 @@ description: Use when implementing, refactoring, or reviewing the Obli iOS voice
 
 Use this skill when coding the native Obli app or its backend integration without freezing design details inside the skill.
 
+## Current state (2026-06): the app is BUILT — read before editing
+
+The app + a local FastAPI backend are implemented and working against the Procore
+**sandbox** (connect → record → transcribe → content-gate → review → submit → live
+status / thread / post-submit edit). It is **not** a starter project. Onboard by reading, in order:
+
+1. `docs/app-architecture.md` — runtime modes, the record→gate→review→submit flow, the
+   append/segment model, the `AppRouter` history stack, the backend→`obli://` login bridge.
+2. `docs/decisions.md` — key decisions + reasoning (don't undo these without cause).
+3. `docs/procore-integration-findings.md` — exact Procore API shapes/quirks + the sandbox→prod switch.
+4. The Swift files you're about to touch (composition root `App/AppEnvironment.swift`;
+   routing `App/AppRootView.swift` + `App/AppRouter.swift`). Backend: `backend/obli_api/`.
+
+Run the backend with `npm run api` (uvicorn :8787); connect Procore at
+`http://localhost:8787/auth/procore/connect`. Build/test:
+`xcodebuild -project Construction_Recorder.xcodeproj -scheme Construction_Recorder -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test`.
+
 ## Source Priority
 
 Treat local source files as authoritative in this order:
 
 1. `Obli Design System/` for current brand, visual design, tokens, components, UI kit screens, and screen patterns.
-2. `docs/obli-ios-rfi-app-plan.md` for product and engineering intent.
-3. `references/implementation-brief.md` for compact technical orientation only.
-4. This `SKILL.md` for implementation workflow and routing.
+2. `docs/app-architecture.md`, `docs/decisions.md`, `docs/procore-integration-findings.md` for how the app works now and why.
+3. `docs/obli-ios-rfi-app-plan.md` for original product/engineering intent (parts are now historical).
+4. `references/implementation-brief.md` and this `SKILL.md` for workflow/routing.
 
-If the design system or project plan conflicts with this skill, follow the newer local source and update the skill later if needed.
+If a doc conflicts with the code, the **code wins** — fix the doc.
 
 ## Required Reading
 
-1. Read `references/implementation-brief.md`.
-2. If working in the `Construction_Recorder` repo, read `docs/obli-ios-rfi-app-plan.md`.
-3. Inspect current Swift files before editing. The starter files may still be:
-   - `Construction_Recorder/Construction_RecorderApp.swift`
-   - `Construction_Recorder/ContentView.swift`
-   - `Construction_Recorder/Item.swift`
-4. For visual work, read `Obli Design System/readme.md` and relevant current files before coding:
+1. The four "Current state" docs above.
+2. For visual work, read `Obli Design System/readme.md` and relevant current files before coding:
    - `Obli Design System/_ds_manifest.json`
    - `Obli Design System/tokens/*.css`
    - `Obli Design System/components/**/*.jsx`
    - `Obli Design System/ui_kits/mobile/*.jsx`
    - `Obli Design System/templates/field-app/*.jsx`
+
+## Keep the docs current (every session)
+
+Before finishing a change, update the living docs so the next agent onboards fast:
+- New non-obvious decision or tradeoff → **append to `docs/decisions.md`** (decision + why).
+- Behavior/flow/architecture changed → update `docs/app-architecture.md`.
+- New Procore quirk or endpoint → update `docs/procore-integration-findings.md`.
+- This onboarding/"Current state" section drifted → fix it here.
+
+Treat this as part of "done," not optional. Stale skill/docs are how future agents waste time.
 
 ## Implementation Principles
 

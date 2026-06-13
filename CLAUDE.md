@@ -30,8 +30,11 @@ Tests use the Swift Testing framework (`import Testing`, `@Test`, `#expect`), no
 ## Source-of-Truth Priority
 
 1. `Obli Design System/` — live source of truth for brand, tokens, components, and screen patterns (HTML/CSS/JS reference kit, not Swift).
-2. `docs/obli-ios-rfi-app-plan.md` — durable product/engineering blueprint (architecture, models, failure modes, test strategy). Keep it current as decisions change.
-3. `codex-skills/` — agent routing docs; defer to the two sources above.
+2. **`docs/app-architecture.md`, `docs/decisions.md`, `docs/procore-integration-findings.md`** — how the app actually works now, the key decisions + reasoning, and Procore API specifics. Read these first; if a doc conflicts with the code, the code wins (fix the doc).
+3. `docs/obli-ios-rfi-app-plan.md` — original product/engineering blueprint (parts are historical).
+4. `codex-skills/` — agent routing docs; defer to the sources above.
+
+**Keep docs current (part of "done"):** when you make a non-obvious decision append it to `docs/decisions.md` (decision + why); when behavior/flow changes update `docs/app-architecture.md`; new Procore quirks → `docs/procore-integration-findings.md`. Stale docs waste the next agent's time.
 
 ## Architecture
 
