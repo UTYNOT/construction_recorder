@@ -1,0 +1,68 @@
+import Foundation
+import Testing
+@testable import Construction_Recorder
+
+struct RFIDraftFactoryTests {
+    private func makeProject() -> Project {
+        Project(name: "Sandbox Test Project", code: "1234", address: "", role: "", phase: "", defaultRFIManager: "")
+    }
+
+    private func makeVoiceNote(_ project: Project) -> VoiceNote {
+        VoiceNote(createdBy: "Sam Carter", durationSeconds: 6, transcript: "rebar clash at grid c4", state: .draft, project: project)
+    }
+
+    @Test func emptyExtractionNeverFabricatesSubjectOrQuestion() {
+        let project = makeProject()
+        let note = makeVoiceNote(project)
+
+        let rfi = RFIDraftFactory.makeDraftRFI(from: note, project: project, extractedFields: [])
+
+        #expect(rfi.subject.isEmpty)
+        #expect(rfi.question.isEmpty)
+        let subjectField = rfi.fields.first { $0.key == "subject" }
+        #expect(subjectField?.value.isEmpty == true)
+        #expect(subjectField?.source == .required)
+        #expect(subjectField?.confidence == 0)
+    }
+
+    @Test func usesExtractedSubjectAndQuestion() {
+        let project = makeProject()
+        let note = makeVoiceNote(project)
+        let fields = [
+            ExtractedRFIField(key: "subject", label: "Subject", value: "Rebar clash", source: .fromNote, confidence: 0.9, isRequired: true),
+            ExtractedRFIField(key: "question", label: "Question", value: "Confirm direction?", source: .fromNote, confidence: 0.9, isRequired: true),
+        ]
+
+        let rfi = RFIDraftFactory.makeDraftRFI(from: note, project: project, extractedFields: fields)
+
+        #expect(rfi.subject == "Rebar clash")
+        #expect(rfi.question == "Confirm direction?")
+    }
+
+    @Test func linkedDraftReturnsOnlyTheMatchingDraft() {
+        let project = makeProject()
+        let draft = RFI(subject: "Draft", question: "q?", status: .draft, project: project)
+        let submitted = RFI(subject: "Submitted", question: "q?", status: .awaitingResponse, project: project)
+
+        // matches the linked draft
+        #expect(RFIDraftFactory.linkedDraft(associatedRFILocalID: draft.localID, in: [draft, submitted])?.localID == draft.localID)
+        // never returns a non-draft (submitted) RFI
+        #expect(RFIDraftFactory.linkedDraft(associatedRFILocalID: submitted.localID, in: [draft, submitted]) == nil)
+        // nil id or no match
+        #expect(RFIDraftFactory.linkedDraft(associatedRFILocalID: nil, in: [draft]) == nil)
+        #expect(RFIDraftFactory.linkedDraft(associatedRFILocalID: UUID(), in: [draft]) == nil)
+    }
+
+    @Test func directoryDefaultManagerAppliedWithProcoreSourceAndID() {
+        let project = makeProject()
+        let note = makeVoiceNote(project)
+        let defaults = ProcoreDirectoryDefaults(rfiManager: "Nora Kim", rfiManagerID: "99519")
+
+        let rfi = RFIDraftFactory.makeDraftRFI(from: note, project: project, extractedFields: [], directoryDefaults: defaults)
+
+        #expect(rfi.rfiManager == "Nora Kim")
+        #expect(rfi.rfiManagerProcoreID == "99519")
+        let managerField = rfi.fields.first { $0.key == "rfiManager" }
+        #expect(managerField?.source == .procore)
+    }
+}

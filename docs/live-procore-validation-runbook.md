@@ -3,20 +3,28 @@
 This repo contains the iOS app, tests, design system, backend contracts, a
 FastAPI backend at `backend/obli_api`, and a legacy local mock scaffold at
 `backend/server.mjs`. With `PORT=8787`, FastAPI runs at
-`http://127.0.0.1:8787` for real transcription first. Full live Procore sandbox
-validation still requires adding real Procore OAuth/API calls to FastAPI.
+`http://127.0.0.1:8787`.
 
-## Current Blockers
+> **STATUS (2026-06-12): The Procore OAuth + REST integration is now implemented
+> and live-validated against the sandbox** (projects, directory, RFI create,
+> status, note). The "Current Blockers" below are largely resolved. For the exact
+> working endpoints, the Procore API quirks discovered, the remaining gaps
+> (attachment upload, in-app login), and the diagnostic process, read
+> [`procore-integration-findings.md`](procore-integration-findings.md) first.
 
-- FastAPI currently implements transcription-first routes, not the full Procore
-  implementation.
+## Current Blockers (mostly resolved — see findings doc)
+
+- ~~FastAPI implements transcription-first routes, not the full Procore
+  implementation.~~ Procore OAuth + data routes are now implemented in
+  `backend/obli_api/main.py` + `procore_client.py`.
 - `backend/server.mjs` is a legacy mock/live-contract reference, not the primary
   backend.
 - The iOS app expects `/api/procore/*`, `/api/auth/*`, `/api/rfi/extract`, and
-  `/api/transcriptions`.
-- Historical helper endpoints like `/api/project/context` do not match the iOS
-  client's current `/api/procore/context` and `/api/procore/directory` routes.
-- Procore OAuth and refresh tokens must remain server-side.
+  `/api/transcriptions` — all now present.
+- Remaining: attachment upload (404, needs prostore flow) and reconciling the
+  in-app `obli://` login with the backend-hosted OAuth redirect.
+- Procore OAuth and refresh tokens must remain server-side (they are persisted to
+  the gitignored `.env`).
 
 ## Backend Readiness Checklist
 

@@ -35,7 +35,10 @@ final class LocalAudioRecorderService: NSObject, AudioRecorderService, @unchecke
 
         let recorder = try AVAudioRecorder(url: fileURL, settings: settings)
         recorder.isMeteringEnabled = true
-        recorder.record()
+        guard recorder.record() else {
+            try? session.setActive(false, options: .notifyOthersOnDeactivation)
+            throw AudioRecorderError.recordingDidNotStart
+        }
         self.recorder = recorder
         startMetering()
 
@@ -90,5 +93,13 @@ final class LocalAudioRecorderService: NSObject, AudioRecorderService, @unchecke
         try FileManager.default.createDirectory(at: voiceNotesURL, withIntermediateDirectories: true)
 
         return voiceNotesURL.appendingPathComponent("\(projectID.uuidString)-\(UUID().uuidString).m4a")
+    }
+}
+
+enum AudioRecorderError: LocalizedError {
+    case recordingDidNotStart
+
+    var errorDescription: String? {
+        "The microphone recording could not start."
     }
 }

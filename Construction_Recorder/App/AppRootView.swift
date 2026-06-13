@@ -5,6 +5,7 @@ struct AppRootView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \Project.name) private var projects: [Project]
     @Query(sort: \RFI.updatedAt, order: .reverse) private var rfis: [RFI]
+    @Query(sort: \VoiceNote.updatedAt, order: .reverse) private var voiceNotes: [VoiceNote]
     @Query(sort: \SyncJob.updatedAt, order: .reverse) private var syncJobRecords: [SyncJob]
     @Query(sort: \UserAccount.updatedAt, order: .reverse) private var userAccounts: [UserAccount]
     @AppStorage("obli.selectedProjectID") private var storedSelectedProjectID = ""
@@ -13,9 +14,10 @@ struct AppRootView: View {
     @State private var persistenceErrorMessage: String?
     @State private var isNetworkReachable = true
     @State private var submittingRFILocalIDs: Set<UUID> = []
-    @State private var noteReturnRoute: AppRoute?
+    @State private var cameFromDetailForNote = false
     @State private var projectRefreshErrorMessage: String?
     @State private var voiceNoteMessage: String?
+    @State private var feedTab: ProjectFeedView.Tab = .record
 
     private var selectedProject: Project? {
         if let selectedProjectID = environment.selectedProjectID {
@@ -45,7 +47,14 @@ struct AppRootView: View {
                 case .feed:
                     if let selectedProject {
                         let selectedRFIs = rfisForSelectedProject(selectedProject)
-                        ProjectFeedView(project: selectedProject, rfis: selectedRFIs, syncState: syncState(for: selectedProject, rfis: selectedRFIs)) { action in
+                        ProjectFeedView(
+                            project: selectedProject,
+                            rfis: selectedRFIs,
+                            voiceNotes: voiceNotesForSelectedProject(selectedProject),
+                            syncState: syncState(for: selectedProject, rfis: selectedRFIs),
+                            audioRecorderService: environment.audioRecorderService,
+                            tab: $feedTab
+                        ) { action in
                             handleFeedAction(action, project: selectedProject)
                         }
                     } else {
@@ -55,11 +64,20 @@ struct AppRootView: View {
                     RecordingView(project: project, audioRecorderService: environment.audioRecorderService) { result in
                         handleRecordingResult(result, project: project)
                     }
+                case .recordMore(let voiceNote):
+                    if let project = voiceNote.project {
+                        RecordingView(project: project, audioRecorderService: environment.audioRecorderService) { result in
+                            handleRecordMoreResult(result, voiceNote: voiceNote)
+                        }
+                    } else {
+                        EmptyProjectView()
+                    }
                 case .voiceNoteEdit(let voiceNote):
                     VoiceNoteEditView(
                         voiceNote: voiceNote,
                         attachmentStore: environment.attachmentStore,
                         audioPlaybackService: environment.audioPlaybackService,
+                        isNetworkReachable: isNetworkReachable,
                         statusMessage: voiceNoteMessage
                     ) { action in
                         handleVoiceNoteEditAction(action, voiceNote: voiceNote)
@@ -80,25 +98,24 @@ struct AppRootView: View {
                     RFIDetailView(rfi: rfi, syncJobs: syncJobs(for: rfi)) { action in
                         handleDetailAction(action, rfi: rfi)
                     } onBack: {
-                        router.showFeed()
+                        router.back()
                     }
                 case .logNote(let rfi):
-                    LogRFINoteView(rfi: rfi, isPostSubmit: noteReturnRoute != nil) { noteText in
+                    LogRFINoteView(rfi: rfi, isPostSubmit: cameFromDetailForNote) { noteText in
                         rfi.aiContextAccepted = false
                         rfi.loggedNote = noteText
                         rfi.updatedAt = Date()
-                        let returnRoute = noteReturnRoute ?? .review(rfi)
-                        noteReturnRoute = nil
+                        let fromDetail = cameFromDetailForNote
+                        cameFromDetailForNote = false
                         if saveContext("save RFI note") {
-                            if case .detail = returnRoute {
+                            if fromDetail {
                                 queueRFINoteSync(for: rfi)
                             }
-                            router.route = returnRoute
+                            router.back()
                         }
                     } onCancel: {
-                        let returnRoute = noteReturnRoute ?? .review(rfi)
-                        noteReturnRoute = nil
-                        router.route = returnRoute
+                        cameFromDetailForNote = false
+                        router.back()
                     }
                 case .settings:
                     SettingsView(
@@ -112,7 +129,7 @@ struct AppRootView: View {
                             signOut()
                         }
                     ) {
-                        router.showFeed()
+                        router.back()
                     }
                 }
             }
@@ -128,9 +145,14 @@ struct AppRootView: View {
             SeedData.ensureSeeded(
                 in: modelContext,
                 existingProjectCount: projects.count,
-                includeDemoRecords: !environment.config.backendEnabled
+                includeDemoRecords: !environment.config.backendEnabled,
+                seedProject: !environment.config.procoreEnabled
             )
-            SeedData.removeDemoRecordsIfNeeded(in: modelContext, backendModeEnabled: environment.config.backendEnabled)
+            SeedData.removeDemoRecordsIfNeeded(
+                in: modelContext,
+                backendModeEnabled: environment.config.backendEnabled,
+                removeSeedProjects: environment.config.procoreEnabled
+            )
             await restoreSessionIfPossible()
             await refreshNetworkState()
             await drainSyncQueueIfReachable()
@@ -145,6 +167,12 @@ struct AppRootView: View {
 
     private func rfisForSelectedProject(_ project: Project) -> [RFI] {
         rfis
+            .filter { $0.project?.localID == project.localID }
+            .sorted { $0.updatedAt > $1.updatedAt }
+    }
+
+    private func voiceNotesForSelectedProject(_ project: Project) -> [VoiceNote] {
+        voiceNotes
             .filter { $0.project?.localID == project.localID }
             .sorted { $0.updatedAt > $1.updatedAt }
     }
@@ -221,20 +249,57 @@ struct AppRootView: View {
 
     private func handleFeedAction(_ action: ProjectFeedView.Action, project: Project) {
         switch action {
-        case .startRecording:
+        case .recordingCaptured(let capture):
             voiceNoteMessage = nil
-            router.route = .recording(project)
+            handleRecordingResult(
+                .saved(
+                    transcript: capture.transcript,
+                    durationSeconds: capture.durationSeconds,
+                    audioPath: capture.audioPath,
+                    waveformSamples: capture.waveformSamples
+                ),
+                project: project
+            )
         case .openRFI(let rfi):
             if rfi.status == .draft {
-                router.route = .review(rfi)
+                router.push(.review(rfi))
             } else {
-                router.route = .detail(rfi)
+                router.push(.detail(rfi))
             }
+        case .openVoiceNote(let voiceNote):
+            router.push(.voiceNoteEdit(voiceNote))
+        case .deleteVoiceNote(let voiceNote):
+            deleteVoiceNote(voiceNote)
+        case .deleteRFI(let rfi):
+            deleteRFI(rfi)
         case .openSettings:
-            router.route = .settings
+            router.push(.settings)
         case .changeProject:
             router.showProjectPicker()
         }
+    }
+
+    /// Deletes a recording and its audio (independent of any RFI it created).
+    private func deleteVoiceNote(_ voiceNote: VoiceNote) {
+        let audioPaths = ([voiceNote.localAudioPath] + voiceNote.segments.map(\.localAudioPath)).compactMap { $0 }
+        for path in audioPaths where !path.isEmpty {
+            try? FileManager.default.removeItem(atPath: path)
+        }
+        voiceNote.segments.forEach(modelContext.delete)
+        modelContext.delete(voiceNote)
+        saveContext("delete recording")
+    }
+
+    /// Deletes an RFI and its local fields/sync jobs (independent of its recording).
+    private func deleteRFI(_ rfi: RFI) {
+        rfi.fields.forEach(modelContext.delete)
+        syncJobRecords.filter { $0.entityLocalID == rfi.localID }.forEach(modelContext.delete)
+        for note in voiceNotes where note.associatedRFILocalID == rfi.localID {
+            note.associatedRFILocalID = nil
+            note.updatedAt = Date()
+        }
+        modelContext.delete(rfi)
+        saveContext("delete RFI")
     }
 
     private func handleOAuthStarted(_ start: ProcoreOAuthStart) {
@@ -327,15 +392,19 @@ struct AppRootView: View {
                 environment.authSessionExpiresAt = session.expiresAt
                 _ = saveContext("restore signed-in user")
                 await refreshProcoreProjects()
-            } else if environment.currentUser == nil {
-                environment.currentUser = userAccounts.first
-                environment.authConnectionState = environment.currentUser == nil ? .signedOut : .expired
+            } else {
+                // No valid app session in Procore mode → the user must connect.
+                // Do NOT fall back to a stale persisted mock user, which would
+                // mask the disconnected state and show stale projects.
+                environment.authConnectionState = .signedOut
+                router.route = .login
+                return
             }
         } catch {
             handleAuthFailed(error.localizedDescription)
-            if environment.currentUser == nil {
-                environment.currentUser = userAccounts.first
-            }
+            environment.authConnectionState = .expired
+            router.route = .login
+            return
         }
 
         if environment.selectedProjectID == nil,
@@ -390,10 +459,10 @@ struct AppRootView: View {
         do {
             let summaries = try await environment.procoreAPIClient.fetchProjects()
             guard !summaries.isEmpty else {
-                projectRefreshErrorMessage = "No Procore projects were returned for this account."
+                projectRefreshErrorMessage = "No Procore projects found for this account yet."
                 return
             }
-            let syncedProjects = ProjectSyncCoordinator.upsertProjects(summaries, existingProjects: projects, in: modelContext)
+            let syncedProjects = ProjectSyncCoordinator.upsertProjects(summaries, existingProjects: projects, in: modelContext, pruneMissing: true)
             projectRefreshErrorMessage = nil
 
             if environment.selectedProjectID == nil,
@@ -437,7 +506,7 @@ struct AppRootView: View {
             note.segments.append(segment)
             project.voiceNotes.append(note)
             if saveContext("save voice note") {
-                router.route = .voiceNoteEdit(note)
+                router.push(.voiceNoteEdit(note))
                 Task {
                     await transcribeVoiceNote(note)
                 }
@@ -475,10 +544,84 @@ struct AppRootView: View {
         }
     }
 
+    private func handleRecordMoreResult(_ result: RecordingView.Result, voiceNote: VoiceNote) {
+        switch result {
+        case .cancel:
+            router.back()
+        case .saved(let transcript, let durationSeconds, let audioPath, let waveformSamples):
+            voiceNoteMessage = nil
+            let nextIndex = (voiceNote.segments.map(\.segmentIndex).max() ?? 0) + 1
+            let segment = VoiceSegment(
+                segmentIndex: nextIndex,
+                durationSeconds: durationSeconds,
+                localAudioPath: audioPath,
+                transcript: transcript,
+                waveformSamples: waveformSamples,
+                voiceNote: voiceNote
+            )
+            modelContext.insert(segment)
+            voiceNote.segments.append(segment)
+            voiceNote.durationSeconds += durationSeconds
+            voiceNote.updatedAt = Date()
+            if saveContext("append voice segment") {
+                router.back()
+                Task {
+                    await transcribeAppendedSegment(segment, in: voiceNote)
+                }
+            }
+        }
+    }
+
+    /// Transcribes a newly appended take and appends its text to the note's
+    /// existing transcript (the note holds the authoritative transcript, so we
+    /// append rather than rebuild from segments).
+    private func transcribeAppendedSegment(_ segment: VoiceSegment, in voiceNote: VoiceNote) async {
+        voiceNoteMessage = nil
+        guard let audioPath = segment.localAudioPath, !audioPath.isEmpty else {
+            voiceNoteMessage = "No saved audio file was found for the new take."
+            return
+        }
+
+        let existingTranscript = voiceNote.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        voiceNote.state = .transcribing
+        voiceNote.updatedAt = Date()
+        _ = saveContext("mark appended segment transcribing")
+
+        do {
+            let result = try await environment.transcriptionService.transcribeAudio(at: URL(fileURLWithPath: audioPath))
+            let newText = result.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+            segment.transcript = result.transcript
+            voiceNote.transcript = [existingTranscript, newText].filter { !$0.isEmpty }.joined(separator: " ")
+            voiceNote.state = voiceNote.transcript.isEmpty ? .savedLocally : .draft
+            voiceNote.updatedAt = Date()
+            voiceNoteMessage = newText.isEmpty ? "OpenAI returned an empty transcript for the new take. Try again closer to the source." : nil
+            _ = saveContext("append backend transcription")
+        } catch {
+            voiceNote.state = existingTranscript.isEmpty ? .savedLocally : .draft
+            voiceNote.updatedAt = Date()
+            voiceNoteMessage = "Transcription failed for the new take: \(error.localizedDescription)"
+            _ = saveContext("keep note after appended transcription failure")
+        }
+    }
+
     private func handleVoiceNoteEditAction(_ action: VoiceNoteEditView.Action, voiceNote: VoiceNote) {
         switch action {
         case .cancel:
-            router.showFeed()
+            router.back()
+        case .retryTranscription:
+            Task {
+                voiceNoteMessage = nil
+                await refreshNetworkState()
+                await transcribeVoiceNote(voiceNote)
+            }
+        case .recordMore:
+            router.push(.recordMore(voiceNote))
+        case .transcriptEdited:
+            // Re-enable the review path once the user edits the transcript, but
+            // only clear the gate-rejection message (not transcription status).
+            if voiceNoteMessage?.hasPrefix("Obli did not find enough RFI detail") == true {
+                voiceNoteMessage = nil
+            }
         case .addPhoto(let localURL):
             guard let project = voiceNote.project else { return }
             let attachment = Attachment(
@@ -512,7 +655,19 @@ struct AppRootView: View {
                     _ = saveContext("keep non-rfi voice note")
                     return
                 }
-                let procoreContext = try? await environment.contextService.retrieveContext(for: voiceNote.transcript, project: context)
+                let procoreContext = environment.config.procoreEnabled
+                    ? (try? await environment.contextService.retrieveContext(for: voiceNote.transcript, project: context))
+                    : nil
+
+                // One transcript → one RFI draft: if this note already produced a
+                // draft, replace it (re-derives from the edited transcript) instead
+                // of creating a duplicate. Submitted RFIs are left untouched.
+                if let staleDraft = RFIDraftFactory.linkedDraft(associatedRFILocalID: voiceNote.associatedRFILocalID, in: rfis) {
+                    staleDraft.fields.forEach(modelContext.delete)
+                    syncJobRecords.filter { $0.entityLocalID == staleDraft.localID }.forEach(modelContext.delete)
+                    modelContext.delete(staleDraft)
+                }
+
                 let rfi = makeDraftRFI(from: voiceNote, project: project, extractedFields: extractedFields, directoryDefaults: directoryDefaults)
                 if let procoreContext {
                     rfi.aiContextSummary = procoreContext.summary
@@ -527,7 +682,7 @@ struct AppRootView: View {
                 voiceNote.updatedAt = Date()
                 if saveContext("save extracted RFI draft") {
                     voiceNoteMessage = nil
-                    router.route = .review(rfi)
+                    router.push(.review(rfi))
                 }
             }
         }
@@ -549,7 +704,7 @@ struct AppRootView: View {
     private func handleReviewAction(_ action: ReviewRFIView.Action, rfi: RFI) {
         switch action {
         case .cancel:
-            router.showFeed()
+            router.back()
         case .saveDraft:
             rfi.status = .draft
             rfi.updatedAt = Date()
@@ -557,7 +712,8 @@ struct AppRootView: View {
                 router.showFeed()
             }
         case .logNoteInstead:
-            router.route = .logNote(rfi)
+            cameFromDetailForNote = false
+            router.push(.logNote(rfi))
         case .acceptAIContext:
             rfi.aiContextAccepted = true
             rfi.loggedNote = ""
@@ -567,7 +723,7 @@ struct AppRootView: View {
             guard rfi.isReadyForSubmit else { return }
             rfi.updatedAt = Date()
             if saveContext("save RFI before preview") {
-                router.route = .preview(rfi)
+                router.push(.preview(rfi))
             }
         }
     }
@@ -575,7 +731,7 @@ struct AppRootView: View {
     private func handlePreviewAction(_ action: PreviewRFIView.Action, rfi: RFI) {
         switch action {
         case .backToReview:
-            router.route = .review(rfi)
+            router.back()
         case .saveDraft:
             rfi.status = .draft
             rfi.updatedAt = Date()
@@ -611,7 +767,7 @@ struct AppRootView: View {
                 rfi.ballInCourt = rfi.assignees
                 rfi.updatedAt = Date()
                 if saveContext("reuse queued RFI sync") {
-                    router.route = .detail(rfi)
+                    router.reset(to: .detail(rfi), history: [.feed])
                 }
                 return
             }
@@ -672,7 +828,7 @@ struct AppRootView: View {
                 )
                 modelContext.insert(statusJob)
                 if saveContext("queue RFI sync") {
-                    router.route = .detail(rfi)
+                    router.reset(to: .detail(rfi), history: [.feed])
                     await refreshNetworkState()
                     await syncCreateRFIJob(job)
                     if rfi.procoreID != nil || rfi.procoreNumber != nil {
@@ -706,8 +862,8 @@ struct AppRootView: View {
                 }
             }
         case .logNote:
-            noteReturnRoute = .detail(rfi)
-            router.route = .logNote(rfi)
+            cameFromDetailForNote = true
+            router.push(.logNote(rfi))
         case .refreshStatus:
             Task {
                 await refreshNetworkState()
@@ -774,88 +930,12 @@ struct AppRootView: View {
         extractedFields: [ExtractedRFIField],
         directoryDefaults: ProcoreDirectoryDefaults = ProcoreDirectoryDefaults()
     ) -> RFI {
-        func fieldValue(_ key: String, fallback: String = "") -> String {
-            let value = extractedFields.first { $0.key == key }?.value ?? ""
-            return value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? fallback : value
-        }
-
-        let rfiManager = fieldValue("rfiManager", fallback: directoryDefaults.rfiManager)
-        let assignees = fieldValue("assignees", fallback: directoryDefaults.assignees)
-        let rfiManagerProcoreID = rfiManager == directoryDefaults.rfiManager ? directoryDefaults.rfiManagerID : nil
-        let assigneeProcoreIDs = assignees == directoryDefaults.assignees ? directoryDefaults.assigneeIDs : []
-
-        let rfi = RFI(
-            subject: fieldValue("subject", fallback: "Rebar conflict at north stair landing"),
-            question: fieldValue("question", fallback: "Please confirm whether the rebar or embed plate should be adjusted before the pour."),
-            status: .draft,
-            dueDate: Calendar.current.date(byAdding: .day, value: 3, to: Date()),
-            rfiManager: rfiManager,
-            rfiManagerProcoreID: rfiManagerProcoreID,
-            assignees: assignees,
-            assigneeProcoreIDs: assigneeProcoreIDs,
-            responsibleContractor: fieldValue("responsibleContractor"),
-            specification: fieldValue("specification"),
-            drawing: fieldValue("drawing"),
-            location: fieldValue("location"),
-            costImpact: fieldValue("costImpact"),
-            scheduleImpact: fieldValue("scheduleImpact"),
+        RFIDraftFactory.makeDraftRFI(
+            from: voiceNote,
             project: project,
-            attachments: voiceNote.attachments
+            extractedFields: extractedFields,
+            directoryDefaults: directoryDefaults
         )
-
-        var fields = extractedFields.map { field in
-            RFIField(
-                key: field.key,
-                label: field.label,
-                value: field.value,
-                source: field.source,
-                confidence: field.confidence,
-                isRequired: field.isRequired,
-                rfi: rfi
-            )
-        }
-
-        let representedKeys = Set(fields.map(\.key))
-        let requiredFallbacks: [(String, String, String)] = [
-            ("subject", "Subject", rfi.subject),
-            ("question", "Question", rfi.question),
-            ("dueDate", "Due date", "3 days"),
-            ("rfiManager", "RFI manager", rfi.rfiManager),
-            ("assignees", "Assignees", rfi.assignees),
-        ]
-
-        for fallback in requiredFallbacks where !representedKeys.contains(fallback.0) {
-            fields.append(
-                RFIField(
-                    key: fallback.0,
-                    label: fallback.1,
-                    value: fallback.2,
-                    source: requiredFallbackSource(for: fallback.0, value: fallback.2, directoryDefaults: directoryDefaults),
-                    confidence: fallback.2.isEmpty ? 0 : 0.72,
-                    isRequired: true,
-                    rfi: rfi
-                )
-            )
-        }
-
-        rfi.fields = fields
-        voiceNote.attachments.forEach { $0.rfi = rfi }
-        return rfi
-    }
-
-    private func requiredFallbackSource(
-        for key: String,
-        value: String,
-        directoryDefaults: ProcoreDirectoryDefaults
-    ) -> RFIFieldSource {
-        guard !value.isEmpty else { return .required }
-        if key == "rfiManager", value == directoryDefaults.rfiManager {
-            return .procore
-        }
-        if key == "assignees", value == directoryDefaults.assignees {
-            return .procore
-        }
-        return .obli
     }
 
     private func syncPayloadSummary(for rfi: RFI) -> String {

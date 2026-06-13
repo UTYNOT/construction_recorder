@@ -1,15 +1,33 @@
 from __future__ import annotations
 
 import json
+import secrets
+from typing import Any
+from urllib.parse import parse_qs, urlparse
 
 import httpx
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
+from . import procore_client
 from .config import get_settings
+from .procore_client import ProcoreError
 
 
 app = FastAPI(title="Obli API", version="0.1.0")
+
+# Opaque Obli session tokens minted after a successful Procore connect. The
+# backend holds the real Procore tokens server-side; the app only ever sees these.
+_SESSION_TOKENS: set[str] = set()
+_OAUTH_STATES: set[str] = set()
+# States started from the iOS app, so the callback knows to bounce back to the
+# `obli://` scheme with a session token instead of rendering the HTML table.
+_OAUTH_APP_STATES: set[str] = set()
+
+
+def _procore_detail(error: ProcoreError) -> dict[str, str]:
+    return {"code": error.code, "message": error.message}
 
 
 class ProjectContext(BaseModel):
@@ -43,8 +61,12 @@ async def health() -> dict[str, object]:
         "service": "obli-api",
         "runtime": "fastapi",
         "mode": "procore" if settings.procore_enabled else "mock",
+        "procoreEnv": settings.procore_env,
+        "procoreBaseURL": settings.procore_base_url,
         "openAIConfigured": settings.openai_configured,
         "procoreConfigured": settings.procore_configured,
+        "procoreOAuthConfigured": settings.procore_oauth_configured,
+        "procoreConnected": settings.procore_has_token,
         "supabaseConfigured": settings.supabase_configured,
     }
 
@@ -256,3 +278,400 @@ def _response_output_text(payload: dict[str, object]) -> str:
             if isinstance(content, dict) and isinstance(content.get("text"), str):
                 return str(content["text"])
     return ""
+
+
+# --- Procore request models ----------------------------------------------
+
+
+class RFISubmitBody(BaseModel):
+    localID: str = ""
+    idempotencyKey: str = ""
+    subject: str = ""
+    question: str = ""
+    kind: str = "Question"
+    dueDate: str | None = None
+    rfiManager: str = ""
+    rfiManagerProcoreID: str | None = None
+    assignees: str = ""
+    assigneeProcoreIDs: list[str] = Field(default_factory=list)
+    responsibleContractor: str = ""
+    specification: str = ""
+    drawing: str = ""
+    location: str = ""
+    costCode: str = ""
+    costImpact: str = ""
+    scheduleImpact: str = ""
+    projectID: str | None = None
+    companyID: str | None = None
+    attachmentLocalIDs: list[str] = Field(default_factory=list)
+    acceptedAIContextRelatedRecordID: str | None = None
+    loggedNote: str | None = None
+
+
+class RFINoteBody(BaseModel):
+    note: str = ""
+    loggedNote: str = ""
+    updateType: str = "field_note"
+
+
+class OAuthCompleteBody(BaseModel):
+    callbackURL: str = ""
+
+
+# --- Procore response mapping ---------------------------------------------
+
+
+def _map_project(raw: dict[str, Any], fallback_company_id: str) -> dict[str, Any]:
+    company = raw.get("company") if isinstance(raw.get("company"), dict) else {}
+    return {
+        "id": str(raw.get("id") or ""),
+        "companyID": str(company.get("id") or fallback_company_id or ""),
+        "name": raw.get("name") or raw.get("display_name") or "Unnamed project",
+        "code": str(raw.get("project_number") or raw.get("display_name") or raw.get("id") or ""),
+    }
+
+
+def _map_person(raw: dict[str, Any]) -> dict[str, Any]:
+    name = raw.get("name") or " ".join(
+        part for part in [raw.get("first_name"), raw.get("last_name")] if part
+    ) or "Unnamed person"
+    return {
+        "id": str(raw.get("id") or ""),
+        "name": name,
+        "role": raw.get("job_title") or raw.get("title") or "",
+    }
+
+
+def _map_status(rfi: dict[str, Any]) -> dict[str, Any]:
+    ball = rfi.get("ball_in_court")
+    if isinstance(ball, list):
+        ball_name = ", ".join(p.get("name", "") for p in ball if isinstance(p, dict))
+    elif isinstance(ball, dict):
+        ball_name = ball.get("name", "")
+    else:
+        ball_name = ball or ""
+
+    answers: list[dict[str, Any]] = []
+    for question in rfi.get("questions") or []:
+        if isinstance(question, dict):
+            answers.extend(a for a in (question.get("answers") or []) if isinstance(a, dict))
+
+    response_text = response_author = responded_at = None
+    if answers:
+        last = answers[-1]
+        response_text = last.get("body") or last.get("plain_text_body")
+        author = last.get("created_by")
+        response_author = author.get("name") if isinstance(author, dict) else None
+        responded_at = last.get("created_at")
+
+    return {
+        "data": {
+            "status": rfi.get("status") or "open",
+            "ball_in_court": ball_name,
+            "response": response_text,
+            "response_author": response_author,
+            "responded_at": responded_at,
+        }
+    }
+
+
+async def _fetch_me(settings) -> dict[str, Any]:
+    try:
+        return await procore_client._request(settings, "GET", "/rest/v1.0/me") or {}
+    except ProcoreError:
+        return {}
+
+
+async def _session_payload(settings) -> dict[str, Any]:
+    me = await _fetch_me(settings)
+    company_id = settings.procore_company_id
+    if not company_id:
+        try:
+            companies = await procore_client.list_companies(settings)
+            if companies:
+                company_id = str(companies[0].get("id") or "")
+        except ProcoreError:
+            company_id = ""
+    token = secrets.token_urlsafe(24)
+    _SESSION_TOKENS.add(token)
+    return {
+        "sessionToken": token,
+        "expiresAt": None,
+        "isProcoreConnected": settings.procore_has_token,
+        "user": {
+            "displayName": me.get("name") or "Procore user",
+            "email": me.get("login") or me.get("email") or "unknown@procore.local",
+            "procoreUserID": str(me.get("id")) if me.get("id") else None,
+            "procoreCompanyID": company_id or None,
+        },
+    }
+
+
+# --- Procore OAuth (browser-driven, redirect URI points at this backend) --
+
+
+@app.get("/auth/procore/connect")
+async def procore_connect():
+    settings = get_settings()
+    try:
+        state = secrets.token_urlsafe(16)
+        _OAUTH_STATES.add(state)
+        return RedirectResponse(procore_client.build_authorize_url(settings, state))
+    except ProcoreError as error:
+        raise HTTPException(status_code=error.status_code, detail=_procore_detail(error)) from error
+
+
+@app.get("/auth/procore/callback")
+async def procore_callback(request: Request):
+    code = request.query_params.get("code")
+    state = request.query_params.get("state")
+    error = request.query_params.get("error")
+    is_app_flow = state in _OAUTH_APP_STATES
+    _OAUTH_APP_STATES.discard(state)
+
+    if error:
+        if is_app_flow:
+            return RedirectResponse(f"obli://auth/procore/callback?error={error}")
+        return HTMLResponse(f"<h2>Procore authorization failed</h2><p>{error}</p>", status_code=400)
+    if not code:
+        return HTMLResponse("<h2>Missing authorization code</h2>", status_code=400)
+
+    settings = get_settings()
+    try:
+        await procore_client.exchange_code(settings, code)
+    except ProcoreError as exc:
+        if is_app_flow:
+            return RedirectResponse(f"obli://auth/procore/callback?error={exc.code}")
+        return HTMLResponse(f"<h2>Token exchange failed</h2><pre>{exc.message}</pre>", status_code=exc.status_code)
+
+    settings = get_settings()
+
+    # App-initiated connect: bounce back to the iOS custom scheme with a minted
+    # session token so the app can finish sign-in (the data calls use the
+    # server-side Procore token regardless).
+    if is_app_flow:
+        token = secrets.token_urlsafe(24)
+        _SESSION_TOKENS.add(token)
+        return RedirectResponse(f"obli://auth/procore/callback?sessionToken={token}&connected=1")
+
+    rows = ""
+    try:
+        companies = await procore_client.list_companies(settings)
+        if companies and not settings.procore_company_id:
+            from .config import persist_env_values
+
+            persist_env_values({"PROCORE_COMPANY_ID": str(companies[0].get("id"))})
+            settings = get_settings()
+        for company in companies:
+            cid = str(company.get("id"))
+            try:
+                projects = await procore_client.list_projects(settings, cid)
+            except ProcoreError:
+                projects = []
+            for project in projects:
+                mapped = _map_project(project, cid)
+                rows += (
+                    f"<tr><td>{company.get('name','')}</td><td>{cid}</td>"
+                    f"<td>{mapped['name']}</td><td><code>{mapped['id']}</code></td>"
+                    f"<td>{mapped['code']}</td></tr>"
+                )
+    except ProcoreError as exc:
+        return HTMLResponse(
+            f"<h2>Connected, but project lookup failed</h2><pre>{exc.message}</pre>", status_code=200
+        )
+
+    return HTMLResponse(
+        "<h2>Procore connected ✅</h2>"
+        "<p>Tokens were saved to your local <code>.env</code>. "
+        "Copy a project ID into <code>PROCORE_PROJECT_ID</code> (and set "
+        "<code>PROCORE_ENABLED=true</code>) to make it the backend default, "
+        "or just pick the project in the app.</p>"
+        "<table border=1 cellpadding=6 cellspacing=0>"
+        "<tr><th>Company</th><th>Company ID</th><th>Project</th><th>Project ID</th><th>Code</th></tr>"
+        f"{rows or '<tr><td colspan=5>No projects returned</td></tr>'}"
+        "</table>"
+    )
+
+
+@app.post("/api/procore/oauth/start")
+async def procore_oauth_start():
+    settings = get_settings()
+    try:
+        state = secrets.token_urlsafe(16)
+        _OAUTH_STATES.add(state)
+        _OAUTH_APP_STATES.add(state)
+        return {"authorizationURL": procore_client.build_authorize_url(settings, state), "state": state}
+    except ProcoreError as error:
+        raise HTTPException(status_code=error.status_code, detail=_procore_detail(error)) from error
+
+
+@app.post("/api/procore/oauth/complete")
+async def procore_oauth_complete(body: OAuthCompleteBody):
+    parsed = urlparse(body.callbackURL)
+    query = parse_qs(parsed.query)
+    code = (query.get("code") or [None])[0]
+    if not code:
+        raise HTTPException(status_code=400, detail={"code": "missing_code", "message": "callbackURL had no authorization code."})
+    settings = get_settings()
+    try:
+        await procore_client.exchange_code(settings, code)
+        return await _session_payload(get_settings())
+    except ProcoreError as error:
+        raise HTTPException(status_code=error.status_code, detail=_procore_detail(error)) from error
+
+
+@app.get("/api/auth/session")
+async def auth_session(request: Request):
+    settings = get_settings()
+    if not settings.procore_has_token:
+        raise HTTPException(status_code=401, detail={"code": "no_session", "message": "Not connected to Procore."})
+    return await _session_payload(settings)
+
+
+@app.post("/api/auth/refresh")
+async def auth_refresh():
+    settings = get_settings()
+    try:
+        await procore_client.refresh_tokens(settings)
+        return await _session_payload(get_settings())
+    except ProcoreError as error:
+        raise HTTPException(status_code=error.status_code, detail=_procore_detail(error)) from error
+
+
+@app.post("/api/auth/signout")
+async def auth_signout():
+    from .config import persist_env_values
+
+    persist_env_values({"PROCORE_ACCESS_TOKEN": "", "PROCORE_REFRESH_TOKEN": "", "PROCORE_TOKEN_ACQUIRED_AT": ""})
+    _SESSION_TOKENS.clear()
+    return {"ok": True}
+
+
+# --- Procore data endpoints -----------------------------------------------
+
+
+@app.get("/api/procore/companies")
+async def procore_companies():
+    try:
+        settings = await procore_client.get_valid_settings()
+        companies = await procore_client.list_companies(settings)
+        return {"companies": [{"id": str(c.get("id")), "name": c.get("name", "")} for c in companies]}
+    except ProcoreError as error:
+        raise HTTPException(status_code=error.status_code, detail=_procore_detail(error)) from error
+
+
+@app.get("/api/procore/projects")
+async def procore_projects(company_id: str | None = None):
+    try:
+        settings = await procore_client.get_valid_settings()
+        cid = company_id or settings.procore_company_id
+        if not cid:
+            companies = await procore_client.list_companies(settings)
+            cid = str(companies[0].get("id")) if companies else ""
+        if not cid:
+            return {"projects": []}
+        projects = await procore_client.list_projects(settings, cid)
+        return {"projects": [_map_project(p, cid) for p in projects]}
+    except ProcoreError as error:
+        raise HTTPException(status_code=error.status_code, detail=_procore_detail(error)) from error
+
+
+@app.get("/api/procore/directory")
+async def procore_directory(company_id: str, project_id: str):
+    try:
+        settings = await procore_client.get_valid_settings()
+        people = await procore_client.list_directory(settings, company_id, project_id)
+        return {"people": [_map_person(p) for p in people]}
+    except ProcoreError as error:
+        raise HTTPException(status_code=error.status_code, detail=_procore_detail(error)) from error
+
+
+@app.post("/api/procore/rfis")
+async def procore_create_rfi(body: RFISubmitBody):
+    if not body.projectID or not body.companyID:
+        raise HTTPException(status_code=400, detail={"code": "missing_destination", "message": "projectID and companyID are required."})
+    try:
+        settings = await procore_client.get_valid_settings()
+        created = await procore_client.create_rfi(
+            settings,
+            body.companyID,
+            body.projectID,
+            subject=body.subject,
+            question=body.question,
+            due_date=body.dueDate,
+            rfi_manager_id=body.rfiManagerProcoreID,
+            assignee_ids=body.assigneeProcoreIDs,
+            specification=body.specification,
+            drawing=body.drawing,
+            location=body.location,
+        )
+        rfi = created.get("rfi") if isinstance(created, dict) and "rfi" in created else created
+        rfi = rfi or {}
+        return {"rfi": {"id": str(rfi.get("id") or ""), "number": str(rfi.get("number") or rfi.get("full_number") or "")}}
+    except ProcoreError as error:
+        raise HTTPException(status_code=error.status_code, detail=_procore_detail(error)) from error
+
+
+@app.get("/api/procore/rfis/{rfi_id}/status")
+async def procore_rfi_status(rfi_id: str, company_id: str, project_id: str):
+    try:
+        settings = await procore_client.get_valid_settings()
+        rfi = await procore_client.get_rfi(settings, company_id, project_id, rfi_id)
+        return _map_status(rfi or {})
+    except ProcoreError as error:
+        raise HTTPException(status_code=error.status_code, detail=_procore_detail(error)) from error
+
+
+@app.post("/api/procore/rfis/{rfi_id}/attachments")
+async def procore_rfi_attachment(
+    rfi_id: str,
+    company_id: str,
+    project_id: str,
+    attachment: UploadFile | None = File(default=None),
+    file: UploadFile | None = File(default=None),
+):
+    upload = attachment or file
+    if upload is None:
+        raise HTTPException(status_code=400, detail={"code": "missing_attachment", "message": "Multipart body must include an attachment field."})
+    content = await upload.read()
+    try:
+        settings = await procore_client.get_valid_settings()
+        result = await procore_client.upload_rfi_attachment(
+            settings,
+            company_id,
+            project_id,
+            rfi_id,
+            upload.filename or "attachment",
+            content,
+            upload.content_type or "application/octet-stream",
+        )
+        items = result if isinstance(result, list) else [result]
+        first = items[0] if items and isinstance(items[0], dict) else {}
+        return {"data": {"attachment": {"id": str(first.get("id") or "")}}}
+    except ProcoreError as error:
+        raise HTTPException(status_code=error.status_code, detail=_procore_detail(error)) from error
+
+
+@app.patch("/api/procore/rfis/{rfi_id}")
+async def procore_rfi_note(rfi_id: str, company_id: str, project_id: str, body: RFINoteBody):
+    # A logged field note is recorded as an RFI reply (validated against the sandbox).
+    try:
+        settings = await procore_client.get_valid_settings()
+        await procore_client._request(
+            settings,
+            "POST",
+            f"/rest/v1.0/projects/{project_id}/rfis/{rfi_id}/replies",
+            company_id=company_id,
+            params={"company_id": company_id},
+            json_body={"reply": {"body": body.note or body.loggedNote}},
+        )
+        return {"ok": True}
+    except ProcoreError as error:
+        raise HTTPException(status_code=error.status_code, detail=_procore_detail(error)) from error
+
+
+@app.post("/api/procore/context")
+async def procore_context(request: ExtractionRequest) -> dict[str, object]:
+    # Placeholder until Procore search/context retrieval is wired. Returning an
+    # empty summary keeps the optional app call non-fatal.
+    return {"summary": "", "sourceLabel": "Procore", "relatedRecordID": None}

@@ -13,7 +13,10 @@ actor LocalAudioPlaybackService: NSObject, AudioPlaybackService, AVAudioPlayerDe
         let player = try AVAudioPlayer(contentsOf: url)
         player.delegate = self
         player.prepareToPlay()
-        player.play()
+        guard player.play() else {
+            try? session.setActive(false, options: .notifyOthersOnDeactivation)
+            throw AudioPlaybackError.playbackDidNotStart
+        }
         self.player = player
 
         // Suspend until playback finishes or stop() is called, so callers can
@@ -37,5 +40,13 @@ actor LocalAudioPlaybackService: NSObject, AudioPlaybackService, AVAudioPlayerDe
 
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         Task { await stop() }
+    }
+}
+
+enum AudioPlaybackError: LocalizedError {
+    case playbackDidNotStart
+
+    var errorDescription: String? {
+        "The saved recording could not start playback."
     }
 }

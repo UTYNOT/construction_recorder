@@ -305,7 +305,7 @@ private struct TimelineView: View {
     var body: some View {
         ObliCard {
             VStack(alignment: .leading, spacing: 0) {
-                TimelineNode(title: "Captured from voice note", detail: "0:37 local audio saved", isDone: true)
+                TimelineNode(title: "Captured from voice note", detail: "Local audio saved before any network call", isDone: true)
                 TimelineNode(title: draftTitle, detail: draftDetail, isDone: rfi.status != .draft)
                 TimelineNode(title: syncTitle, detail: syncDetail, isDone: syncIsDone)
                 TimelineNode(title: rfi.status == .responded || rfi.status == .closed ? "Response received" : "Awaiting response", detail: rfi.ballInCourt.isEmpty ? "No ball-in-court assigned" : rfi.ballInCourt, isDone: rfi.status == .responded || rfi.status == .closed)
@@ -407,6 +407,11 @@ private struct SyncJobRow: View {
         }
     }
 
+    private var metaLine: String {
+        let retries = job.retryCount == 0 ? "no retries" : "\(job.retryCount) retr\(job.retryCount == 1 ? "y" : "ies")"
+        return "\(job.operation.rawValue) · \(retries)"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
@@ -421,10 +426,9 @@ private struct SyncJobRow: View {
                 .font(ObliTypography.body(13, weight: .medium))
                 .foregroundStyle(ObliColors.slate800)
 
-            HStack(spacing: ObliSpacing.sm) {
-                ObliTag(title: job.operation.rawValue, systemImage: "arrow.triangle.2.circlepath")
-                ObliTag(title: "Retry \(job.retryCount)", systemImage: "arrow.clockwise")
-            }
+            Text(metaLine)
+                .font(ObliTypography.mono(11))
+                .foregroundStyle(ObliColors.slate600)
 
             if let lastError = job.lastError, !lastError.isEmpty {
                 Text(lastError)

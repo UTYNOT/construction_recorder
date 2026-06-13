@@ -81,6 +81,40 @@ struct FakeProcoreAPIClient: ProcoreAPIClient {
     func logRFINote(_ request: ProcoreRFINoteRequest) async throws {}
 }
 
+struct DisabledProcoreAPIClient: ProcoreAPIClient {
+    func fetchProjects() async throws -> [ProcoreProjectSummary] {
+        []
+    }
+
+    func fetchDirectory(companyID: String, projectID: String) async throws -> [DirectoryPerson] {
+        []
+    }
+
+    func submitRFI(_ request: RFISubmitRequest) async throws -> ProcoreRFICreationResult {
+        throw DisabledProcoreAPIError.disabled
+    }
+
+    func uploadAttachment(_ request: ProcoreAttachmentUploadRequest) async throws -> ProcoreAttachmentUploadResult {
+        throw DisabledProcoreAPIError.disabled
+    }
+
+    func fetchRFIStatus(companyID: String, projectID: String, rfiID: String) async throws -> ProcoreRFIStatusResult {
+        throw DisabledProcoreAPIError.disabled
+    }
+
+    func logRFINote(_ request: ProcoreRFINoteRequest) async throws {
+        throw DisabledProcoreAPIError.disabled
+    }
+}
+
+enum DisabledProcoreAPIError: LocalizedError {
+    case disabled
+
+    var errorDescription: String? {
+        "Procore is disabled for this run."
+    }
+}
+
 struct FakeSyncService: SyncService {
     func enqueueCreateRFI(_ request: RFISubmitRequest) async throws -> SyncJobDraft {
         SyncJobDraft(

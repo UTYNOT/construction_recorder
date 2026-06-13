@@ -42,7 +42,7 @@ struct AppEnvironmentTests {
         #expect(environment.config.backendEnabled)
         #expect(environment.config.procoreEnabled == false)
         #expect(environment.authService is FakeAuthService)
-        #expect(environment.procoreAPIClient is FakeProcoreAPIClient)
+        #expect(environment.procoreAPIClient is DisabledProcoreAPIClient)
         #expect(environment.transcriptionService is BackendAPIService)
         #expect(environment.extractionService is BackendAPIService)
         #expect(environment.contextService is BackendAPIService)

@@ -8,9 +8,17 @@ extension ProcessInfo {
     }
 
     var isObliProcoreEnabled: Bool {
-        environment["OBLI_PROCORE_ENABLED"] == "1" ||
-            environment["OBLI_PROCORE_ENABLED"]?.lowercased() == "true" ||
-            arguments.contains("-OBLIProcoreEnabled")
+        let value = environment["OBLI_PROCORE_ENABLED"]?.lowercased()
+        if value == "0" || value == "false" || arguments.contains("-OBLIProcoreDisabled") {
+            return false
+        }
+        if value == "1" || value == "true" || arguments.contains("-OBLIProcoreEnabled") {
+            return true
+        }
+        // Default: Procore is the product's whole purpose, so it is on whenever the
+        // backend is on and we are not running tests — instead of depending on the
+        // scheme env var being applied to every run.
+        return isObliBackendEnabled && !isObliTestMode
     }
 
     var isObliBackendEnabled: Bool {

@@ -31,6 +31,24 @@ struct BackendAuthService: AuthService {
     }
 
     func completeProcoreOAuth(callbackURL: URL) async throws -> AuthSession {
+        if let errorCode = Self.queryValue("error", in: callbackURL) {
+            throw BackendAuthError.oauthCallbackFailed(errorCode)
+        }
+
+        // Backend-driven flow: the callback bounced back to obli:// carrying a
+        // minted session token (the backend already holds the Procore token).
+        if let sessionToken = Self.queryValue("sessionToken", in: callbackURL) {
+            try await tokenStore.save(StoredAuthToken(value: sessionToken, expiresAt: nil))
+            var request = URLRequest(url: url(for: "/api/auth/session"))
+            request.httpMethod = "GET"
+            applyAuthorization(sessionToken, to: &request)
+            let response: BackendAuthSessionResponse = try await decodedResponse(for: request)
+            if let refreshedToken = response.storedToken {
+                try await tokenStore.save(refreshedToken)
+            }
+            return try response.domainValue(requiresToken: false)
+        }
+
         let body = OAuthCompleteRequestBody(callbackURL: callbackURL.absoluteString)
         let request = try jsonRequest(path: "/api/procore/oauth/complete", body: body)
         let response: BackendAuthSessionResponse = try await decodedResponse(for: request)
@@ -38,6 +56,13 @@ struct BackendAuthService: AuthService {
         let token = try response.requiredStoredToken()
         try await tokenStore.save(token)
         return session
+    }
+
+    private static func queryValue(_ name: String, in url: URL) -> String? {
+        URLComponents(url: url, resolvingAgainstBaseURL: false)?
+            .queryItems?
+            .first { $0.name == name }?
+            .value
     }
 
     func restoreSession() async throws -> AuthSession? {
@@ -149,6 +174,7 @@ struct BackendAuthService: AuthService {
 enum BackendAuthError: LocalizedError {
     case missingAuthorizationURL
     case missingSessionToken
+    case oauthCallbackFailed(String)
 
     var errorDescription: String? {
         switch self {
@@ -156,6 +182,8 @@ enum BackendAuthError: LocalizedError {
             "The backend did not return a Procore authorization URL."
         case .missingSessionToken:
             "The backend did not return an Obli session token."
+        case .oauthCallbackFailed(let reason):
+            "Procore sign-in failed: \(reason)"
         }
     }
 }

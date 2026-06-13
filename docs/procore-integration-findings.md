@@ -1,0 +1,166 @@
+# Procore Integration — Findings, Errors, and Process
+
+> Written 2026-06-12 after wiring and live-validating the FastAPI Procore
+> integration against the real sandbox. Read this before touching
+> `backend/obli_api/procore_client.py` or the `/api/procore/*` routes. It records
+> the exact Procore API errors hit, the fixes, and the diagnostic process so the
+> next agent doesn't rediscover them.
+
+## TL;DR status
+
+The **backend ↔ Procore sandbox** path is real and validated. The **iOS app ↔ backend Procore login** is not yet reconciled.
+
+| Capability | Endpoint | Status |
+| --- | --- | --- |
+| OAuth connect + token persistence | `GET /auth/procore/connect` → `/auth/procore/callback` | ✅ validated |
+| List projects | `GET /api/procore/projects` | ✅ validated (live data) |
+| Project directory | `GET /api/procore/directory` | ✅ validated (roles come back empty) |
+| Create RFI | `POST /api/procore/rfis` | ✅ validated (created RFIs 100711, 100712) |
+| RFI status | `GET /api/procore/rfis/{id}/status` | ✅ validated |
+| Log note | `PATCH /api/procore/rfis/{id}` (→ Procore reply) | ✅ validated |
+| Attachment upload | `POST /api/procore/rfis/{id}/attachments` | ❌ NOT validated — 404 on sandbox |
+| In-app Procore login | app `Connect Procore` flow | ❌ NOT wired (redirect mismatch) |
+
+Sandbox used: company **4284741** ("Obli"), project **330532** ("Sandbox Test
+Project"). Two test RFIs (100711, 100712) remain in the sandbox.
+
+## How the OAuth flow actually works here
+
+`PROCORE_REDIRECT_URI` is registered as `http://localhost:8787/auth/procore/callback`
+— i.e. it points at **the backend**, not the app's `obli://` scheme. So:
+
+1. Start the backend: `npm run api` (uvicorn on `:8787`).
+2. Open **`http://localhost:8787/auth/procore/connect`** in a browser.
+3. Log into the Procore **sandbox** (`login-sandbox.procore.com`) and authorize.
+4. Procore redirects to the backend callback; the backend exchanges the code and
+   **writes the tokens back into the gitignored `.env`** (`PROCORE_ACCESS_TOKEN`,
+   `PROCORE_REFRESH_TOKEN`, `PROCORE_EXPIRES_IN`, `PROCORE_TOKEN_ACQUIRED_AT`,
+   and `PROCORE_COMPANY_ID` if it was empty) via `config.persist_env_values`.
+5. The success page lists companies/projects with their IDs.
+6. `GET /health` now shows `"procoreConnected": true`.
+
+Token refresh is automatic: `procore_client.get_valid_settings()` refreshes when
+the access token is within 120s of expiry and re-persists to `.env`.
+
+## Procore RFI create — the errors, in the order they appeared
+
+Each was found by reading the **raw Procore 400 body** (see Process below). The
+fixes are baked into `procore_client.create_rfi`.
+
+1. **`{"errors":{"rfi_manager_id":"invalid"}}`**
+   - Cause: `rfi_manager_id` is required and must be a user with RFI-manager
+     permission. General project-directory users (`/projects/{id}/users`) do NOT
+     qualify.
+   - Fix: source managers from **`GET /rest/v1.0/projects/{id}/rfis/potential_rfi_managers`**
+     (note: `/projects/{id}/potential_rfi_managers` is a 404 — it must be nested
+     under `/rfis`). The client auto-resolves the first eligible manager when the
+     app doesn't pin one.
+
+2. **`"param is missing or the value is empty or invalid: question"`**
+   - Cause: the create payload used a `questions: [{body}]` array. Procore create
+     wants a **singular `question` object**.
+   - Fix: send `rfi: { question: { body: "..." } }`. (A `questions` array → 400.)
+
+3. **`{"errors":{"assignees":["required"]}}`**
+   - Cause: this project's RFI configuration requires ≥1 assignee.
+   - Fix: when the app sends no `assignee_ids`, fall back to `[rfi_manager_id]`.
+     (Assignee requirements vary by company RFI config — other projects may not
+     require this.)
+
+Working create payload shape:
+
+```json
+{
+  "project_id": 330532,
+  "rfi": {
+    "subject": "…",
+    "question": { "body": "…" },
+    "rfi_manager_id": 99519,
+    "assignee_ids": [100299]
+  }
+}
+```
+
+Headers: `Authorization: Bearer <token>` and **`Procore-Company-Id: <company_id>`**
+(required on company/project-scoped calls), plus `company_id` as a query param.
+
+## Note logging — endpoint correction
+
+The app calls `PATCH /api/procore/rfis/{id}`. There is **no RFI `/comments`
+endpoint** (404). A logged field note is a **reply**:
+`POST /rest/v1.0/projects/{id}/rfis/{rfi_id}/replies` with body
+`{"reply": {"body": "…"}}` → 201. The backend route maps the PATCH to this.
+
+## Attachment upload — the open gap
+
+`POST /rest/v1.0/projects/{id}/rfis/{rfi_id}/attachments` **404s** on the sandbox,
+and the RFI object has no `attachments` field. Procore RFI attachments most likely
+require the **prostore upload flow** (request an upload URL / UUID, PUT the file,
+then attach the response UUID — possibly on a reply). This needs sandbox research.
+`procore_client.upload_rfi_attachment` is flagged with a `NOTE` and should not be
+relied on until validated.
+
+## App-side login gap
+
+Because the OAuth redirect lands on the backend (not `obli://`), the iOS app's
+in-app `Connect Procore` flow (`/api/procore/oauth/start` → expects an `obli://`
+callback → `/api/procore/oauth/complete`) won't complete as wired. The backend's
+data endpoints work regardless using the server-side token. Reconciling the app
+login (e.g. app opens the backend connect URL, then calls `/api/auth/session`) is
+the next app-side task. Note the app scheme still has `OBLI_PROCORE_ENABLED=0`.
+
+## Diagnostic process (reuse this)
+
+1. **Don't trust the wrapped error.** The FastAPI route collapses failures to
+   `procore_request_failed`. To see the real cause, call Procore **directly** with
+   the stored token and print `response.text`:
+   ```sh
+   python3 -c "
+   import asyncio, httpx
+   from backend.obli_api.config import get_settings
+   s = get_settings()
+   H = {'Authorization': f'Bearer {s.procore_access_token}', 'Procore-Company-Id': '4284741', 'Accept': 'application/json'}
+   async def main():
+       async with httpx.AsyncClient(timeout=30) as c:
+           r = await c.post('https://sandbox.procore.com/rest/v1.0/projects/330532/rfis', headers=H, params={'company_id':'4284741'}, json={...})
+           print(r.status_code, r.text[:2000])
+   asyncio.run(main())"
+   ```
+   (`procore_client._error_text` now also surfaces the `errors` field, so route
+   errors are less opaque than they were.)
+2. **Fix one validation error at a time** — Procore returns them one per response,
+   so iterate: manager → question shape → assignees.
+3. **Probe unknown sub-resources with GET** before POSTing (e.g. `GET …/replies`
+   returned `200 []`, confirming the path and revealing the resource name).
+4. **Restart the server** after editing backend code — `run_api.py`/uvicorn runs
+   without `--reload`:
+   ```sh
+   lsof -ti tcp:8787 | xargs kill -9; nohup python3 backend/run_api.py >/tmp/obli-api.log 2>&1 &
+   ```
+5. **Re-validate through the backend endpoint**, not just the direct call, so the
+   route mapping (request model → Procore → contract response shape) is exercised.
+
+## Switching sandbox → production Procore
+
+The Procore environment is a single config switch — the iOS app needs **no change**
+(it only talks to the backend; the backend owns the Procore URLs/tokens):
+
+1. Register a **production** Procore app (production developer portal) → get prod
+   `PROCORE_CLIENT_ID` / `PROCORE_CLIENT_SECRET`.
+2. In the backend `.env`: set `PROCORE_ENV=production` and the prod credentials.
+   `config.procore_env_defaults()` derives `api.procore.com` / `login.procore.com`
+   automatically (explicit `PROCORE_API_BASE_URL` / `PROCORE_OAUTH_BASE_URL`
+   override if ever needed).
+3. Clear any stale sandbox tokens (`PROCORE_ACCESS_TOKEN`/`REFRESH_TOKEN`) and
+   re-run the connect flow (`/auth/procore/connect`).
+4. `GET /health` shows `"procoreEnv":"production"`. The same projects/directory/
+   RFI flow then runs against the real company.
+
+⚠️ In production, RFI creation writes **real** records — do not run the test-RFI
+validations there.
+
+## Security note
+
+Real secrets (OpenAI key, Procore client secret, Supabase keys) live only in the
+gitignored repo-root `.env`. During this session the OpenAI key was pasted into a
+chat transcript and should be rotated. Never commit `.env`; never echo secrets.

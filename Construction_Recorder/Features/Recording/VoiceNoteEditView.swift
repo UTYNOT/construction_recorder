@@ -5,12 +5,16 @@ struct VoiceNoteEditView: View {
     enum Action {
         case cancel
         case addPhoto(URL)
+        case retryTranscription
+        case recordMore
+        case transcriptEdited
         case continueToReview
     }
 
     @Bindable var voiceNote: VoiceNote
     var attachmentStore: AttachmentStore
     var audioPlaybackService: AudioPlaybackService
+    var isNetworkReachable: Bool = true
     var statusMessage: String?
     var onAction: (Action) -> Void
     @State private var isExtracting = false
@@ -25,11 +29,14 @@ struct VoiceNoteEditView: View {
                 Button {
                     onAction(.cancel)
                 } label: {
-                    Image(systemName: "chevron.left")
-                        .frame(width: ObliSpacing.tapTarget, height: ObliSpacing.tapTarget)
+                    Label("Back", systemImage: "chevron.left")
+                        .labelStyle(.titleAndIcon)
+                        .font(ObliTypography.body(15, weight: .medium))
+                        .frame(minHeight: ObliSpacing.tapTarget)
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(ObliColors.slate600)
+                .accessibilityLabel("Back to feed")
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Voice note")
@@ -50,13 +57,29 @@ struct VoiceNoteEditView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: ObliSpacing.lg) {
-                    SyncStrip(state: .offline)
+                    if !isNetworkReachable {
+                        SyncStrip(state: .offline)
+                    }
 
                     if let statusMessage {
                         ObliCard(accent: ObliColors.cautionYellow) {
-                            Label(statusMessage, systemImage: "exclamationmark.circle")
-                                .font(ObliTypography.body(14, weight: .medium))
-                                .foregroundStyle(ObliColors.slate600)
+                            VStack(alignment: .leading, spacing: ObliSpacing.sm) {
+                                Label(statusMessage, systemImage: "exclamationmark.circle")
+                                    .font(ObliTypography.body(14, weight: .medium))
+                                    .foregroundStyle(ObliColors.slate600)
+
+                                if statusMessage.hasPrefix("Transcription failed") || statusMessage.hasPrefix("OpenAI returned") {
+                                    Button {
+                                        onAction(.retryTranscription)
+                                    } label: {
+                                        Label("Retry transcription", systemImage: "arrow.clockwise")
+                                            .font(ObliTypography.body(13, weight: .semibold))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .foregroundStyle(ObliColors.amber)
+                                    .frame(minHeight: ObliSpacing.tapTarget, alignment: .leading)
+                                }
+                            }
                         }
                     }
 
@@ -154,18 +177,58 @@ struct VoiceNoteEditView: View {
             }
 
             VStack(spacing: ObliSpacing.sm) {
-                ObliButton(
-                    title: isExtracting ? "Filling RFI fields" : "Continue to RFI review",
-                    systemImage: "doc.text.magnifyingglass",
-                    isDisabled: isExtracting || voiceNote.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                ) {
-                    isExtracting = true
-                    onAction(.continueToReview)
-                }
+                if isTranscribing {
+                    HStack(spacing: ObliSpacing.sm) {
+                        ProgressView().tint(ObliColors.amber)
+                        Text("Transcribing…")
+                            .font(ObliTypography.body(14, weight: .medium))
+                            .foregroundStyle(ObliColors.slate600)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(minHeight: ObliSpacing.tapTarget)
+                } else {
+                    if transcriptIsEmpty {
+                        Text("No transcript yet. Record more, retry transcription, or type the issue and question above to continue.")
+                            .font(ObliTypography.body(13))
+                            .foregroundStyle(ObliColors.slate600)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
 
-                if isExtracting {
-                    ProgressView()
-                        .tint(ObliColors.amber)
+                    ObliButton(
+                        title: "Record more",
+                        systemImage: "mic.fill",
+                        variant: .secondary,
+                        isDisabled: isExtracting
+                    ) {
+                        onAction(.recordMore)
+                    }
+
+                    if shouldShowRetryTranscription {
+                        ObliButton(
+                            title: "Retry transcription",
+                            systemImage: "arrow.clockwise",
+                            variant: .secondary,
+                            isDisabled: isExtracting || !hasAudio
+                        ) {
+                            onAction(.retryTranscription)
+                        }
+                    }
+
+                    if shouldShowRFIReviewAction {
+                        ObliButton(
+                            title: isExtracting ? "Filling RFI fields" : "Continue to RFI review",
+                            systemImage: "doc.text.magnifyingglass",
+                            isDisabled: isExtracting || transcriptIsEmpty
+                        ) {
+                            isExtracting = true
+                            onAction(.continueToReview)
+                        }
+                    }
+
+                    if isExtracting {
+                        ProgressView()
+                            .tint(ObliColors.amber)
+                    }
                 }
             }
             .padding(ObliSpacing.lg)
@@ -181,6 +244,9 @@ struct VoiceNoteEditView: View {
         .onChange(of: voiceNote.transcript) {
             voiceNote.updatedAt = Date()
             voiceNote.state = .draft
+            // Editing the transcript should let the user re-attempt the RFI gate
+            // (e.g. fixing "A302" -> "A301"); clears any stale "not an RFI" message.
+            onAction(.transcriptEdited)
         }
         .onChange(of: statusMessage) {
             // Extraction was gated or failed upstream; re-enable the button.
@@ -209,6 +275,29 @@ struct VoiceNoteEditView: View {
     private var durationText: String {
         let total = Int(voiceNote.durationSeconds.rounded())
         return String(format: "%d:%02d", total / 60, total % 60)
+    }
+
+    private var transcriptIsEmpty: Bool {
+        voiceNote.transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var isTranscribing: Bool {
+        voiceNote.state == .transcribing
+    }
+
+    private var hasAudio: Bool {
+        !(voiceNote.localAudioPath ?? "").isEmpty
+    }
+
+    private var shouldShowRetryTranscription: Bool {
+        VoiceNoteActionPolicy.shouldShowRetryTranscription(
+            transcript: voiceNote.transcript,
+            statusMessage: statusMessage
+        )
+    }
+
+    private var shouldShowRFIReviewAction: Bool {
+        VoiceNoteActionPolicy.shouldShowRFIReviewAction(statusMessage: statusMessage)
     }
 
     private var attachmentErrorBinding: Binding<Bool> {
@@ -271,5 +360,17 @@ struct VoiceNoteEditView: View {
         } catch {
             attachmentErrorMessage = error.localizedDescription
         }
+    }
+}
+
+enum VoiceNoteActionPolicy {
+    static func shouldShowRetryTranscription(transcript: String, statusMessage: String?) -> Bool {
+        transcript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+            statusMessage?.hasPrefix("Transcription failed") == true ||
+            statusMessage?.hasPrefix("OpenAI returned") == true
+    }
+
+    static func shouldShowRFIReviewAction(statusMessage: String?) -> Bool {
+        statusMessage?.hasPrefix("Obli did not find enough RFI detail") != true
     }
 }

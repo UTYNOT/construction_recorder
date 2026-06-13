@@ -59,21 +59,6 @@ struct ReviewRFIView: View {
                         onAction(.logNoteInstead)
                     }
 
-                    ObliCard {
-                        HStack(spacing: ObliSpacing.md) {
-                            Circle()
-                                .fill(ObliColors.fieldGreen)
-                                .frame(width: 36, height: 36)
-                                .overlay(Image(systemName: "play.fill").foregroundStyle(.white))
-
-                            WaveformView(bars: 24, color: ObliColors.amber, height: 28, seed: 5)
-                            Spacer()
-                            Text("0:37")
-                                .font(ObliTypography.mono(12))
-                                .foregroundStyle(ObliColors.slate600)
-                        }
-                    }
-
                     ReviewField(title: "Subject", text: $rfi.subject, isRequired: true, source: .fromNote)
                     ReviewTextField(title: "Question", text: $rfi.question, isRequired: true, source: .obli)
 

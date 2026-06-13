@@ -2,7 +2,13 @@ import Foundation
 import SwiftData
 
 enum SeedData {
-    static func ensureSeeded(in context: ModelContext, existingProjectCount: Int, includeDemoRecords: Bool = true) {
+    /// Seed company/project ID prefix used by demo data, distinct from real
+    /// numeric Procore IDs (e.g. company 4284741). Used to purge seed projects
+    /// once the app runs against real Procore.
+    static let seedCompanyID = "C-117"
+
+    static func ensureSeeded(in context: ModelContext, existingProjectCount: Int, includeDemoRecords: Bool = true, seedProject: Bool = true) {
+        guard seedProject else { return }
         guard existingProjectCount == 0 else { return }
 
         let project = Project(
@@ -124,8 +130,16 @@ enum SeedData {
         try? context.save()
     }
 
-    static func removeDemoRecordsIfNeeded(in context: ModelContext, backendModeEnabled: Bool) {
+    static func removeDemoRecordsIfNeeded(in context: ModelContext, backendModeEnabled: Bool, removeSeedProjects: Bool = false) {
         guard backendModeEnabled else { return }
+
+        // In Procore mode, purge any leftover seed projects (and their cascade)
+        // so the picker shows only real Procore projects.
+        if removeSeedProjects, let projects = try? context.fetch(FetchDescriptor<Project>()) {
+            for project in projects where project.procoreCompanyID == seedCompanyID {
+                context.delete(project)
+            }
+        }
 
         removeRecords(
             RFI.self,
@@ -144,6 +158,22 @@ enum SeedData {
             ],
             value: \.transcript
         )
+        removeRecords(
+            VoiceSegment.self,
+            in: context,
+            matching: [
+                "Application Support/VoiceNotes/rebar-conflict-c4.m4a",
+            ],
+            optionalValue: \.localAudioPath
+        )
+        removeRecords(
+            Attachment.self,
+            in: context,
+            matching: [
+                "Application Support/Attachments/grid-c4-photo.jpg",
+            ],
+            value: \.localFilePath
+        )
 
         try? context.save()
     }
@@ -157,6 +187,19 @@ enum SeedData {
         guard let records = try? context.fetch(FetchDescriptor<Model>()) else { return }
 
         for record in records where seededValues.contains(record[keyPath: value]) {
+            context.delete(record)
+        }
+    }
+
+    private static func removeRecords<Model: PersistentModel>(
+        _ model: Model.Type,
+        in context: ModelContext,
+        matching seededValues: Set<String>,
+        optionalValue: KeyPath<Model, String?>
+    ) {
+        guard let records = try? context.fetch(FetchDescriptor<Model>()) else { return }
+
+        for record in records where record[keyPath: optionalValue].map(seededValues.contains) == true {
             context.delete(record)
         }
     }

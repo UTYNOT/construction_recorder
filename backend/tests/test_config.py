@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 
-from obli_api.config import Settings, load_dotenv
+from obli_api.config import Settings, load_dotenv, procore_env_defaults
 
 
 def test_load_dotenv_does_not_override_existing_values(tmp_path, monkeypatch):
@@ -35,3 +35,18 @@ def test_settings_readiness_flags():
     assert settings.openai_configured is True
     assert settings.procore_configured is False
     assert settings.supabase_configured is True
+
+
+def test_procore_env_defaults_sandbox_and_production():
+    assert procore_env_defaults("sandbox") == (
+        "https://sandbox.procore.com",
+        "https://login-sandbox.procore.com",
+    )
+    assert procore_env_defaults("production") == (
+        "https://api.procore.com",
+        "https://login.procore.com",
+    )
+    # case-insensitive + unknown falls back to sandbox
+    assert procore_env_defaults("PROD") == procore_env_defaults("production")
+    assert procore_env_defaults("") == procore_env_defaults("sandbox")
+    assert procore_env_defaults("nonsense") == procore_env_defaults("sandbox")

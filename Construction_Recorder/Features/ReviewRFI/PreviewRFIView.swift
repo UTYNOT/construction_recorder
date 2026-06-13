@@ -88,9 +88,7 @@ struct PreviewRFIView: View {
                                 )
                             }
 
-                            ObliTag(title: projectCode, systemImage: "number")
-                            PreviewRow(label: "Company ID", value: rfi.project?.procoreCompanyID ?? "Not synced")
-                            PreviewRow(label: "Project ID", value: rfi.project?.procoreProjectID ?? "Not synced")
+                            PreviewRow(label: "Project", value: projectName)
                             PreviewRow(label: "RFI manager", value: rfi.rfiManager)
                             PreviewRow(label: "Assignees", value: rfi.assignees)
                         }
@@ -171,16 +169,10 @@ struct PreviewRFIView: View {
                     }
 
                     ObliCard(accent: isNetworkReachable ? ObliColors.fieldGreen : ObliColors.cautionYellow) {
-                        VStack(alignment: .leading, spacing: ObliSpacing.sm) {
-                            Text("Submit safety")
-                                .font(ObliTypography.mono(11, weight: .semibold))
-                                .foregroundStyle(ObliColors.slate600)
-                            Text(submitSafetyText)
-                                .font(ObliTypography.body(13))
-                                .foregroundStyle(ObliColors.slate800)
-                                .lineSpacing(3)
-                            ObliTag(title: rfi.idempotencyKey, systemImage: "key")
-                        }
+                        Label(submitSafetyText, systemImage: isNetworkReachable ? "checkmark.shield" : "tray.and.arrow.down")
+                            .font(ObliTypography.body(13))
+                            .foregroundStyle(ObliColors.slate800)
+                            .lineSpacing(3)
                     }
                 }
                 .padding(ObliSpacing.lg)
@@ -231,9 +223,9 @@ struct PreviewRFIView: View {
             return "\(rfi.procoreDestinationMissingSummary). Obli will not create or queue this RFI until the selected project is synced to Procore."
         }
         if isSubmitting {
-            return "Obli is creating the local sync job for this RFI. The idempotency key below will be reused for retry."
+            return "Obli is queuing this RFI. A retry will never create a duplicate."
         }
-        return isNetworkReachable ? "Obli will create one Procore RFI using this local idempotency key." : "No signal. Obli will save this reviewed RFI and sync it when signal returns."
+        return isNetworkReachable ? "Obli will create exactly one Procore RFI — safe to retry." : "No signal. Obli will save this reviewed RFI and sync it when signal returns."
     }
 }
 

@@ -81,7 +81,7 @@ final class AppEnvironment {
             return AppEnvironment(
                 config: config,
                 authService: FakeAuthService(),
-                procoreAPIClient: FakeProcoreAPIClient(),
+                procoreAPIClient: DisabledProcoreAPIClient(),
                 syncService: FakeSyncService(),
                 networkMonitor: LocalNetworkMonitorService(),
                 audioRecorderService: LocalAudioRecorderService(),

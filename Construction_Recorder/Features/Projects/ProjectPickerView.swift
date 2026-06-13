@@ -54,27 +54,25 @@ struct ProjectPickerView: View {
                                             .foregroundStyle(ObliColors.slate400)
                                     }
 
-                                    Text(project.address)
-                                        .font(ObliTypography.body(14))
-                                        .foregroundStyle(ObliColors.slate600)
+                                    if !project.address.isEmpty {
+                                        Text(project.address)
+                                            .font(ObliTypography.body(14))
+                                            .foregroundStyle(ObliColors.slate600)
+                                    }
 
                                     HStack {
-                                        ObliTag(title: project.role, systemImage: "person.text.rectangle")
-                                        ObliTag(title: project.phase, systemImage: "square.grid.3x3")
-                                    }
-
-                                    HStack(spacing: ObliSpacing.sm) {
-                                        ObliBadge(
-                                            title: project.isProcoreDestinationReady ? "Procore ready" : "Local only",
-                                            tone: project.isProcoreDestinationReady ? .green : .yellow
-                                        )
-                                        if let companyID = project.procoreCompanyID, let projectID = project.procoreProjectID {
-                                            Text("\(companyID) / \(projectID)")
-                                                .font(ObliTypography.mono(11))
-                                                .foregroundStyle(ObliColors.slate600)
-                                                .lineLimit(1)
+                                        if !project.role.isEmpty {
+                                            ObliTag(title: project.role, systemImage: "person.text.rectangle")
+                                        }
+                                        if !project.phase.isEmpty {
+                                            ObliTag(title: project.phase, systemImage: "square.grid.3x3")
                                         }
                                     }
+
+                                    ObliBadge(
+                                        title: project.isProcoreDestinationReady ? "Procore ready" : "Local only",
+                                        tone: project.isProcoreDestinationReady ? .green : .yellow
+                                    )
                                 }
                             }
                         }

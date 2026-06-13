@@ -12,11 +12,17 @@ This document is the durable project blueprint. Keep it current as implementatio
 
 ## Current Repository State
 
-- The current iOS target is the default SwiftUI/SwiftData starter app.
-- The real product direction lives in `Obli Design System/`.
-- `.env` exists at the repo root for local server configuration and Procore/OpenAI placeholders.
-- `.env` is ignored by `.gitignore` and must remain uncommitted.
-- There is no backend server code in this workspace yet.
+> Updated 2026-06-12. This section was stale (it described the starter app); the
+> app and a local backend are now built. See [`app-architecture.md`](app-architecture.md)
+> for the runtime map and [`procore-integration-findings.md`](procore-integration-findings.md)
+> for Procore specifics.
+
+- The iOS target is the full Obli app: design system, SwiftData domain models, feature screens (Auth → Projects → Feed → Recording → Voice note edit → Review → Preview → Detail → Settings), protocol-backed services with fakes, and a Swift Testing suite.
+- A local **FastAPI backend** exists at `backend/obli_api/` (real OpenAI transcription/extraction; Procore OAuth + REST validated live against the sandbox for projects/directory/RFI create/status/note; attachment upload still open).
+- The capture → transcribe → **content gate** → review → submit flow is implemented, including **record-more / append** to grow a non-RFI note into an RFI.
+- Runtime modes (mock / backend-only / Procore) are selected by scheme env flags; tests force deterministic mock mode.
+- The real product direction still lives in `Obli Design System/`.
+- `.env` holds local server + Procore/OpenAI/Supabase config, is gitignored, and must remain uncommitted. OAuth tokens are persisted there server-side during local dev.
 
 ## Product Principles
 
