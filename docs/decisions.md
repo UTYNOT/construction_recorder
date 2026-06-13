@@ -8,6 +8,22 @@ agent could reasonably get wrong.**
 
 ---
 
+### Workflow lives in `RFIWorkflowCoordinator`, not the view
+- **Decision:** `AppRootView` (was ~1,100 lines) is now a thin renderer; all handlers, sync orchestration, auth/session, transcription, attachment logic, and transient state live in `@Observable @MainActor RFIWorkflowCoordinator` (`App/RFIWorkflowCoordinator.swift`). The view keeps `@Query` **for rendering only**; the coordinator reuses the view's `ModelContext` (bound once in `.task`) and does its own `FetchDescriptor` reads for logic. `obli.selectedProjectID` moved from `@AppStorage` to `UserDefaults` (same key) so session-restore is all in one place.
+- **Why:** testability + deployment-readiness — the workflow is now unit-tested (`RFIWorkflowCoordinatorTests`) without a SwiftUI host. The view must keep `@Query` (it drives list re-render); the coordinator must **reuse the same context** (a second context would desync from `@Query` instances).
+
+### API base URL is a deployment switch
+- **Decision:** `APIBaseURLResolver.resolve` picks the backend URL: env `OBLI_API_BASE_URL` → Info.plist `OBLI_API_BASE_URL` (a per-config build setting: Debug=localhost, Release=hosted HTTPS) → localhost. The Info.plist value is guarded against the unexpanded `$(…)` literal. Release uses HTTPS (Supabase-hosted) so no ATS exception is needed; **replace the `https://YOUR-PROJECT.supabase.co` placeholder in the Release build setting before shipping.**
+- **Why:** going from local dev to a deployed backend is a config flip, not a code change. No secrets ship in the app.
+
+### RFI photo upload uses Procore's File Uploads flow
+- **Decision:** `upload_rfi_attachment` does: `POST /rest/v1.1/companies/{cid}/uploads` → POST file to the returned signed S3 form → `PATCH /rfis/{id}` with `rfi.question.attachments=[uuid]` (the question **body is required**, or Procore 400s "body can't be blank"). It **appends**, so the app's one-job-per-photo model is fine. Validated live (PDF + PNG on RFI #6/#5; uploaded to RFIs 100711/100712).
+- **Why:** the old `/rfis/{id}/attachments` 404s; top-level `rfi.attachments` is ignored and reply attachment fields are silently dropped. Evidence belongs on the Request, which is the question.
+
+### Attachments are managed, not bolted on (AttachmentsEditor)
+- **Decision:** A reusable `AttachmentsEditor` (preview via QuickLook, delete file+model, re-markup, add-photo) is used on the voice note and **the RFI review screen** (photos attach straight to the RFI there), and read-only on detail. Deleting removes the local file; post-upload it only drops the local reference (Procore copy stays).
+- **Why:** photos were stuck on the recording with no way to preview/delete/replace and no review-screen section.
+
 ### Photo markup before attaching (PencilKit)
 - **Decision:** Picking a jobsite photo opens `PhotoMarkupView` (PencilKit `PKCanvasView`, finger-friendly `drawingPolicy = .anyInput`, red pen default for circling) before it's attached; tapping an existing attachment re-opens markup. Save flattens the drawing onto the original-resolution image and persists a **new** file — new photo → `.addPhoto`, existing → `.replacePhoto(id, url)` (re-points the attachment, clears `thumbnailPath`/Procore upload state, deletes the old file). Cancel on a fresh pick still attaches the unmarked photo.
 - **Why:** "Circle the area in question" makes an RFI far clearer than words. Persisting a new file (vs overwriting in place) changes `AttachmentThumbnail`'s `.task` id so the thumbnail refreshes. Markup runs in `VoiceNoteEditView`; model mutation stays in `AppRootView` via actions.

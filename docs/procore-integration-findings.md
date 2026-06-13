@@ -19,7 +19,7 @@ The **backend ↔ Procore sandbox** path is real and validated. The **iOS app �
 | RFI status | `GET /api/procore/rfis/{id}/status` | ✅ validated |
 | Log note | `PATCH /api/procore/rfis/{id}` (→ Procore reply) | ✅ validated |
 | View response attachment | `GET /api/procore/rfis/{id}/attachments/{aid}` (proxy) | ✅ validated (RFI #6: PDF + PNG) |
-| Attachment upload | `POST /api/procore/rfis/{id}/attachments` | ❌ NOT validated — 404 on sandbox |
+| Attachment upload | File Uploads → S3 → `PATCH rfi.question.attachments` | ✅ validated (RFIs 100711/100712) |
 | In-app Procore login | app `Connect Procore` flow | ❌ NOT wired (redirect mismatch) |
 
 Sandbox used: company **4284741** ("Obli"), project **330532** ("Sandbox Test
@@ -92,14 +92,24 @@ endpoint** (404). A logged field note is a **reply**:
 `POST /rest/v1.0/projects/{id}/rfis/{rfi_id}/replies` with body
 `{"reply": {"body": "…"}}` → 201. The backend route maps the PATCH to this.
 
-## Attachment upload — the open gap
+## Attachment upload — solved (File Uploads flow)
 
-`POST /rest/v1.0/projects/{id}/rfis/{rfi_id}/attachments` **404s** on the sandbox,
-and the RFI object has no `attachments` field. Procore RFI attachments most likely
-require the **prostore upload flow** (request an upload URL / UUID, PUT the file,
-then attach the response UUID — possibly on a reply). This needs sandbox research.
-`procore_client.upload_rfi_attachment` is flagged with a `NOTE` and should not be
-relied on until validated.
+`POST /rest/v1.0/projects/{id}/rfis/{rfi_id}/attachments` **404s**; top-level
+`rfi.attachments` is ignored; reply attachment fields are silently dropped.
+The flow that actually works (`procore_client.upload_rfi_attachment`, validated
+2026-06-13):
+
+1. `POST /rest/v1.1/companies/{cid}/uploads` with `{response_filename, response_content_type}`
+   → `{uuid, url, fields}` (a signed S3 POST form).
+2. `POST` the file to that `url` with the returned `fields` + the file part (no auth,
+   file last) → **204**.
+3. `PATCH /rest/v1.0/projects/{pid}/rfis/{id}` with
+   `{rfi:{question:{body:<current question body>, attachments:[uuid]}}}`.
+   - The question **body is required** or Procore 400s `question: {body: ["can't be blank"]}`.
+   - `attachments:[uuid]` **appends** (so the app's one-upload-job-per-photo model is fine);
+     `prostore_files`/`upload_uuids` did **not** attach.
+   - Evidence lands on the RFI **Request** (the question), matching the web UI's
+     "Request → Attachments" field.
 
 ## Response attachments — viewing them (validated live)
 

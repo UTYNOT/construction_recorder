@@ -12,9 +12,14 @@ Use this skill when coding the native Obli app or its backend integration withou
 The app + a local FastAPI backend are implemented and working against the Procore
 **sandbox** (connect → record → transcribe → content-gate → review → submit → live
 status / thread / post-submit edit). Jobsite photos render as real thumbnails and can
-be **marked up** (PencilKit — circle the area) before attaching; office **response
-attachments** (PDFs/screenshots) are viewable in-app via a backend download proxy +
-QuickLook. It is **not** a starter project. Onboard by reading, in order:
+be **marked up** (PencilKit — circle the area), previewed, deleted, and changed
+(reusable `AttachmentsEditor`), and **upload to the Procore RFI** (File Uploads →
+S3 → `PATCH rfi.question.attachments`, validated). Office **response attachments**
+(PDFs/screenshots) are viewable via a backend download proxy + QuickLook. The
+workflow lives in `App/RFIWorkflowCoordinator.swift` (`AppRootView` is a thin
+renderer), and the API base URL is a deployment switch (`APIBaseURLResolver`:
+env → Info.plist build setting → localhost). It is **not** a starter project.
+Onboard by reading, in order:
 
 1. `docs/app-architecture.md` — runtime modes, the record→gate→review→submit flow, the
    append/segment model, the `AppRouter` history stack, the backend→`obli://` login bridge.

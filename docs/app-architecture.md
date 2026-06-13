@@ -39,7 +39,9 @@ deterministic regardless of the Run config. `AppEnvironment.live` also returns
 ## Composition + navigation
 
 - **`AppEnvironment`** (`App/AppEnvironment.swift`) — `@Observable` composition root holding every service behind a `Sendable` protocol (`ServiceProtocols.swift`). Every protocol has a fake in `Services/Fakes/FakeServices.swift`, so previews and tests run with no server.
-- **`AppRouter`** (`App/AppRouter.swift`) — enum `AppRoute` (login → projectPicker → feed → recording/recordMore → voiceNoteEdit → review → preview → detail → logNote → settings) with a **back-history stack** (`push`/`back`/`reset`; `showFeed`/`showProjectPicker` clear it as roots). Rendered by **`AppRootView`**, which owns the SwiftData queries and the handler methods that mutate state and drive sync. One voice note maps to a single RFI draft (re-review replaces the linked draft). Recordings and RFIs are independently deletable from the Activity tab.
+- **`AppRouter`** (`App/AppRouter.swift`) — enum `AppRoute` (login → projectPicker → feed → recording/recordMore → voiceNoteEdit → review → preview → detail → logNote → settings) with a **back-history stack** (`push`/`back`/`reset`; `showFeed`/`showProjectPicker` clear it as roots).
+- **`AppRootView`** is a **thin renderer**: it holds the SwiftData `@Query`s (for list re-render) and delegates every action to **`RFIWorkflowCoordinator`** (`App/RFIWorkflowCoordinator.swift`) — an `@Observable @MainActor` object that owns all handlers, sync orchestration, auth/session, transcription, attachment logic, and transient state. The coordinator reuses the view's `ModelContext` (bound in `.task`) and does its own `FetchDescriptor` reads. One voice note maps to a single RFI draft (re-review replaces the linked draft). Recordings/RFIs are independently deletable from the Activity tab.
+- **Config** (`Configuration/`) — `AppConfig`/`RuntimeMode`; the backend base URL is a deployment switch via `APIBaseURLResolver` (env → Info.plist build setting → localhost), HTTPS in Release.
 - **Models** (`Models/`) — SwiftData: `Project`, `VoiceNote`, `VoiceSegment`, `RFI`, `RFIField`, `Attachment`, `SyncJob`, `UserAccount`. In-memory store under test (`Construction_RecorderApp` detects test runs).
 - **Design system** (`DesignSystem/`) — tokens + components; feature views never hardcode color/spacing/font. Semantics: amber = primary action only; mic green (ready) / red (recording); mono only for real data; no emoji.
 
@@ -71,10 +73,12 @@ backend/obli_api/ FastAPI: main.py (routes), procore_client.py, config.py
 ## Attachments (evidence + office responses)
 
 - **Jobsite photos** added on a voice note are anchored to it via `@Relationship(inverse:)` on both `VoiceNote.attachments` and `RFI.attachments` (`Attachment` keeps a `voiceNote` and an `rfi` ref). `RFIDraftFactory` sets `rfi.attachments = voiceNote.attachments`, so the same file is evidence on the RFI without leaving the note — and survives draft replacement (deleting the old draft nullifies, doesn't cascade). All rows render the real image via `DesignSystem/Components/AttachmentThumbnail` (ImageIO downsample).
-- **Markup:** picking a photo (or tapping an attachment) opens `PhotoMarkupView` (PencilKit) to circle/annotate; saving flattens onto the full-res image and persists a new file (`VoiceNoteEditView` → `.addPhoto` / `.replacePhoto`).
+- **Markup:** picking a photo (or tapping an attachment) opens `PhotoMarkupView` (PencilKit) to circle/annotate; saving flattens onto the full-res image and persists a new file.
+- **Management:** the reusable `AttachmentsEditor` (preview/delete/change/add) is used on the voice note and the RFI review screen (read-only on detail). Review-added photos attach straight to the RFI.
+- **Upload to Procore** works (`SyncQueueProcessor` → `upload_rfi_attachment`): File Uploads slot → S3 → `PATCH rfi.question.attachments`. See findings doc.
 - **Office responses** (PDF/screenshot replies) arrive on `RFIThreadEntry.attachments` from a status refresh. The bytes are fetched on demand through the backend proxy `GET /api/procore/rfis/{id}/attachments/{aid}` (token stays server-side) and shown in `QuickLookPreview`. RFI cards surface a "N files from the office" hint.
 
 ## Known gaps
 
-- **Attachment upload** to Procore is unvalidated (sandbox 404; needs the prostore flow) — see findings doc.
-- **`AppRootView` is large** (~1000 lines). A planned extraction into `RFIWorkflowCoordinator` + `SessionCoordinator` is deferred; `RFIDraftFactory` was the first piece pulled out.
+- **In-app Procore OAuth** is not wired (redirect mismatch) — backend connect works; app login flow is the open functional gap for deployment.
+- **Multi-segment audio playback** — "Record more" takes play back only the first segment.
