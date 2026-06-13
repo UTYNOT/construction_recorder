@@ -22,6 +22,7 @@ from urllib.parse import urlencode
 
 import httpx
 
+from . import token_store
 from .config import Settings, get_settings, persist_env_values
 
 
@@ -52,6 +53,20 @@ def build_authorize_url(settings: Settings, state: str | None = None) -> str:
     if state:
         params["state"] = state
     return f"{settings.procore_oauth_base_url}/oauth/authorize?{urlencode(params)}"
+
+
+async def _identity_from_me(settings: Settings) -> dict[str, Any]:
+    """Procore /me → the fields we store on the owner profile/connection."""
+    try:
+        me = await _request(settings, "GET", "/rest/v1.0/me") or {}
+    except ProcoreError:
+        return {}
+    return {
+        "email": me.get("login") or me.get("email"),
+        "display_name": me.get("name"),
+        "procore_user_id": str(me.get("id")) if me.get("id") else None,
+        "procore_company_id": settings.procore_company_id or None,
+    }
 
 
 def _persist_token_payload(payload: dict[str, Any]) -> None:
@@ -85,7 +100,16 @@ async def exchange_code(settings: Settings, code: str) -> dict[str, Any]:
     if response.status_code >= 400:
         raise ProcoreError(response.status_code, "procore_token_exchange_failed", _error_text(response))
     payload = response.json()
-    _persist_token_payload(payload)
+    if token_store.use_supabase(settings):
+        # Connect: stamp the token onto settings so /me works, resolve the owner
+        # identity, and store the encrypted connection. Fall back to .env if the
+        # owner couldn't be attached.
+        settings.procore_access_token = str(payload.get("access_token") or "")
+        identity = await _identity_from_me(settings)
+        if not await token_store.persist_supabase_token(settings, payload, identity):
+            _persist_token_payload(payload)
+    else:
+        _persist_token_payload(payload)
     return payload
 
 
@@ -106,7 +130,11 @@ async def refresh_tokens(settings: Settings) -> dict[str, Any]:
     if response.status_code >= 400:
         raise ProcoreError(response.status_code, "procore_token_refresh_failed", _error_text(response))
     payload = response.json()
-    _persist_token_payload(payload)
+    if token_store.use_supabase(settings):
+        if not await token_store.persist_supabase_token(settings, payload, None):
+            _persist_token_payload(payload)
+    else:
+        _persist_token_payload(payload)
     return payload
 
 
@@ -118,13 +146,19 @@ def _token_is_expired(settings: Settings, leeway: int = 120) -> bool:
 
 
 async def get_valid_settings() -> Settings:
-    """Return settings with a non-expired access token, refreshing if needed."""
+    """Return settings with a non-expired access token, refreshing if needed.
+    In Supabase mode the token comes from the encrypted `procore_connections`
+    row, not `.env`."""
     settings = get_settings()
+    if token_store.use_supabase(settings):
+        settings = await token_store.load_supabase_token(settings)
     if not settings.procore_has_token:
         raise ProcoreError(401, "procore_not_connected", "Procore is not connected. Visit /auth/procore/connect.")
     if _token_is_expired(settings):
         await refresh_tokens(settings)
         settings = get_settings()
+        if token_store.use_supabase(settings):
+            settings = await token_store.load_supabase_token(settings)
     return settings
 
 

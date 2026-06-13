@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import mimetypes
 import secrets
+import uuid
 from typing import Any
 from urllib.parse import parse_qs, quote, urlparse
 
@@ -11,9 +12,10 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, Response, Uploa
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
-from . import procore_client
+from . import procore_client, token_store
 from .config import get_settings
 from .procore_client import ProcoreError
+from .supabase_store import SupabaseError, SupabaseStore
 
 
 app = FastAPI(title="Obli API", version="0.1.0")
@@ -56,7 +58,7 @@ class ExtractedField(BaseModel):
 
 @app.get("/health")
 async def health() -> dict[str, object]:
-    settings = get_settings()
+    settings = await _live_settings()
     return {
         "ok": True,
         "service": "obli-api",
@@ -67,6 +69,7 @@ async def health() -> dict[str, object]:
         "openAIConfigured": settings.openai_configured,
         "procoreConfigured": settings.procore_configured,
         "procoreOAuthConfigured": settings.procore_oauth_configured,
+        "supabaseDatastore": settings.supabase_enabled,
         "procoreConnected": settings.procore_has_token,
         "supabaseConfigured": settings.supabase_configured,
     }
@@ -467,6 +470,56 @@ def _map_status(rfi: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+async def _live_settings():
+    """Settings whose Procore token reflects reality — hydrated from Supabase
+    when the datastore is on (the token lives in `procore_connections`, not env)."""
+    settings = get_settings()
+    if token_store.use_supabase(settings):
+        settings = await token_store.load_supabase_token(settings)
+    return settings
+
+
+async def _audit(settings, event_type: str, entity_type: str, entity_id: str | None = None, metadata: dict | None = None) -> None:
+    """Best-effort operational trail in `audit_events` (no-op when Supabase off).
+    Never logs token/transcript/URL material."""
+    if not token_store.use_supabase(settings):
+        return
+    try:
+        await SupabaseStore(settings).insert("audit_events", {
+            "user_id": await token_store.owner_user_id(settings),
+            "event_type": event_type,
+            "entity_type": entity_type,
+            "entity_id": entity_id,
+            "metadata": metadata or {},
+        })
+    except SupabaseError:
+        pass
+
+
+async def _cache_projects(settings, mapped_projects: list[dict[str, Any]]) -> None:
+    """Mirror the Procore project list into `procore_projects` (cross-device,
+    offline-friendly). Best-effort; reads still come live from Procore."""
+    if not token_store.use_supabase(settings) or not mapped_projects:
+        return
+    store = SupabaseStore(settings)
+    for project in mapped_projects:
+        try:
+            await store.upsert("procore_projects", {
+                "procore_company_id": str(project.get("companyID") or ""),
+                "procore_project_id": str(project.get("id") or ""),
+                "name": project.get("name") or "",
+                "code": project.get("code") or "",
+                "last_synced_at": _iso_now(),
+            }, on_conflict="procore_company_id,procore_project_id")
+        except SupabaseError:
+            continue
+
+
+def _iso_now() -> str:
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).isoformat()
+
+
 async def _fetch_me(settings) -> dict[str, Any]:
     try:
         return await procore_client._request(settings, "GET", "/rest/v1.0/me") or {}
@@ -536,7 +589,8 @@ async def procore_callback(request: Request):
             return RedirectResponse(f"obli://auth/procore/callback?error={exc.code}")
         return HTMLResponse(f"<h2>Token exchange failed</h2><pre>{exc.message}</pre>", status_code=exc.status_code)
 
-    settings = get_settings()
+    settings = await _live_settings()
+    await _audit(settings, "oauth.completed", "procore_connection")
 
     # App-initiated connect: bounce back to the iOS custom scheme with a minted
     # session token so the app can finish sign-in (the data calls use the
@@ -607,14 +661,16 @@ async def procore_oauth_complete(body: OAuthCompleteBody):
     settings = get_settings()
     try:
         await procore_client.exchange_code(settings, code)
-        return await _session_payload(get_settings())
+        live = await _live_settings()
+        await _audit(live, "oauth.completed", "procore_connection")
+        return await _session_payload(live)
     except ProcoreError as error:
         raise HTTPException(status_code=error.status_code, detail=_procore_detail(error)) from error
 
 
 @app.get("/api/auth/session")
 async def auth_session(request: Request):
-    settings = get_settings()
+    settings = await _live_settings()
     if not settings.procore_has_token:
         raise HTTPException(status_code=401, detail={"code": "no_session", "message": "Not connected to Procore."})
     return await _session_payload(settings)
@@ -622,10 +678,10 @@ async def auth_session(request: Request):
 
 @app.post("/api/auth/refresh")
 async def auth_refresh():
-    settings = get_settings()
+    settings = await _live_settings()
     try:
         await procore_client.refresh_tokens(settings)
-        return await _session_payload(get_settings())
+        return await _session_payload(await _live_settings())
     except ProcoreError as error:
         raise HTTPException(status_code=error.status_code, detail=_procore_detail(error)) from error
 
@@ -663,7 +719,9 @@ async def procore_projects(company_id: str | None = None):
         if not cid:
             return {"projects": []}
         projects = await procore_client.list_projects(settings, cid)
-        return {"projects": [_map_project(p, cid) for p in projects]}
+        mapped = [_map_project(p, cid) for p in projects]
+        await _cache_projects(settings, mapped)
+        return {"projects": mapped}
     except ProcoreError as error:
         raise HTTPException(status_code=error.status_code, detail=_procore_detail(error)) from error
 
@@ -691,11 +749,22 @@ async def procore_rfi_managers(company_id: str, project_id: str):
 
 
 @app.post("/api/procore/rfis")
-async def procore_create_rfi(body: RFISubmitBody):
+async def procore_create_rfi(body: RFISubmitBody, request: Request):
     if not body.projectID or not body.companyID:
         raise HTTPException(status_code=400, detail={"code": "missing_destination", "message": "projectID and companyID are required."})
+    idem = body.idempotencyKey or request.headers.get("Idempotency-Key") or ""
     try:
         settings = await procore_client.get_valid_settings()
+
+        # Idempotency: if this key already produced a Procore RFI, return it
+        # instead of creating a duplicate (survives restarts + multiple devices).
+        if token_store.use_supabase(settings) and idem:
+            store = SupabaseStore(settings)
+            existing = await store.select("rfi_submission_records", filters={"idempotency_key": idem}, limit=1)
+            if existing and existing[0].get("procore_rfi_id"):
+                rec = existing[0]
+                return {"rfi": {"id": rec["procore_rfi_id"], "number": rec.get("procore_rfi_number") or ""}}
+
         created = await procore_client.create_rfi(
             settings,
             body.companyID,
@@ -711,7 +780,27 @@ async def procore_create_rfi(body: RFISubmitBody):
         )
         rfi = created.get("rfi") if isinstance(created, dict) and "rfi" in created else created
         rfi = rfi or {}
-        return {"rfi": {"id": str(rfi.get("id") or ""), "number": str(rfi.get("number") or rfi.get("full_number") or "")}}
+        rfi_id = str(rfi.get("id") or "")
+        rfi_number = str(rfi.get("number") or rfi.get("full_number") or "")
+
+        if token_store.use_supabase(settings) and idem:
+            try:
+                await SupabaseStore(settings).upsert("rfi_submission_records", {
+                    "idempotency_key": idem,
+                    "local_rfi_id": body.localID or str(uuid.uuid4()),
+                    "user_id": await token_store.owner_user_id(settings),
+                    "procore_rfi_id": rfi_id or None,
+                    "procore_rfi_number": rfi_number or None,
+                    "status": "created" if rfi_id else "failed",
+                    # Minimized — no raw question/transcript text.
+                    "request_payload": {"subject": body.subject, "companyID": body.companyID, "projectID": body.projectID},
+                    "response_payload": {"id": rfi_id, "number": rfi_number},
+                }, on_conflict="idempotency_key")
+                await _audit(settings, "rfi.created", "rfi", rfi_id or None, {"number": rfi_number})
+            except SupabaseError:
+                pass
+
+        return {"rfi": {"id": rfi_id, "number": rfi_number}}
     except ProcoreError as error:
         raise HTTPException(status_code=error.status_code, detail=_procore_detail(error)) from error
 
@@ -784,6 +873,7 @@ async def procore_rfi_attachment(
     rfi_id: str,
     company_id: str,
     project_id: str,
+    request: Request,
     attachment: UploadFile | None = File(default=None),
     file: UploadFile | None = File(default=None),
 ):
@@ -804,7 +894,24 @@ async def procore_rfi_attachment(
         )
         items = result if isinstance(result, list) else [result]
         first = items[0] if items and isinstance(items[0], dict) else {}
-        return {"data": {"attachment": {"id": str(first.get("id") or "")}}}
+        attachment_id = str(first.get("id") or "")
+
+        if token_store.use_supabase(settings):
+            idem = request.headers.get("Idempotency-Key") or f"{rfi_id}-att-{attachment_id or uuid.uuid4()}"
+            try:
+                await SupabaseStore(settings).upsert("rfi_attachment_records", {
+                    "idempotency_key": idem,
+                    "local_attachment_id": str(uuid.uuid4()),
+                    "procore_attachment_id": attachment_id or None,
+                    "file_name": upload.filename or "",
+                    "mime_type": upload.content_type or "",
+                    "upload_state": "uploaded" if attachment_id else "failed",
+                }, on_conflict="idempotency_key")
+                await _audit(settings, "attachment.uploaded", "rfi", rfi_id, {"attachment_id": attachment_id})
+            except SupabaseError:
+                pass
+
+        return {"data": {"attachment": {"id": attachment_id}}}
     except ProcoreError as error:
         raise HTTPException(status_code=error.status_code, detail=_procore_detail(error)) from error
 

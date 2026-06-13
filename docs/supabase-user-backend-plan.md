@@ -204,16 +204,20 @@ OPENAI_API_KEY=
 
 Keep these server-side only. Do not add them to the iOS app bundle.
 
-## Implementation Checklist
+## Implementation Status (datastore-first phase — done 2026-06-14)
 
-1. Create Supabase project.
-2. Apply `supabase/migrations/202606120001_obli_user_backend.sql`.
-3. Add the environment variables to the backend host.
-4. Implement auth endpoints against `user_profiles`, `procore_connections`,
-   `procore_oauth_states`, and `obli_sessions`.
-5. Implement Procore project/directory sync into `procore_projects` and
-   `procore_directory_people`.
-6. Implement RFI submit, attachment upload, status fetch, and note logging with
-   idempotency records.
-7. Run the iOS simulator test suite.
-8. Validate the full sandbox flow on a Procore sandbox project.
+Wired in the backend, **gated** on `settings.supabase_enabled` (service-role key) +
+`OBLI_TOKEN_ENC_KEY`; falls back to `.env` when off so dev/tests are unchanged.
+
+- ✅ `supabase_store.py` (PostgREST + auth-admin over httpx, service role), `crypto.py`
+  (Fernet), `token_store.py` (env|supabase ProcoreTokenStore).
+- ✅ Procore tokens → **encrypted** `procore_connections` (owner `auth.users`/`user_profiles`
+  get-or-created on connect); `get_valid_settings`/exchange/refresh go through the store.
+- ✅ RFI create idempotency via `rfi_submission_records.idempotency_key`; `rfi_attachment_records`;
+  `audit_events` on connect/refresh/rfi.created/attachment.uploaded; `procore_projects` cache.
+- ✅ `/health` reports `supabaseDatastore`; live write/read verified with the service-role key.
+
+**Remaining / deferred** (pairs with in-app OAuth): Supabase Auth UI, `obli_sessions`
+multi-device sessions, org/member RLS enforcement, directory/`project_defaults` caching.
+The existing `.env` token keeps working until the next Procore connect migrates it into
+`procore_connections`.

@@ -104,10 +104,18 @@ class Settings:
     supabase_url: str = ""
     supabase_service_role_key: str = ""
     supabase_anon_key: str = ""
+    token_enc_key: str = ""
 
     @property
     def openai_configured(self) -> bool:
         return bool(self.openai_api_key)
+
+    @property
+    def supabase_enabled(self) -> bool:
+        """The backend uses Supabase as its datastore only when it has the
+        service-role key (writes bypass RLS). Without it, persistence falls back
+        to `.env` so local dev + tests keep working unchanged."""
+        return bool(self.supabase_url and self.supabase_service_role_key)
 
     @property
     def procore_oauth_configured(self) -> bool:
@@ -162,7 +170,8 @@ def get_settings() -> Settings:
         procore_company_id=os.environ.get("PROCORE_COMPANY_ID", ""),
         procore_project_id=os.environ.get("PROCORE_PROJECT_ID", ""),
         procore_rfi_manager_id=os.environ.get("PROCORE_RFI_MANAGER_ID", ""),
-        supabase_url=os.environ.get("SUPABASE_URL", ""),
+        supabase_url=os.environ.get("SUPABASE_URL", "").rstrip("/"),
         supabase_service_role_key=os.environ.get("SUPABASE_SERVICE_ROLE_KEY", ""),
         supabase_anon_key=os.environ.get("SUPABASE_ANON_KEY", ""),
+        token_enc_key=os.environ.get("OBLI_TOKEN_ENC_KEY", ""),
     )
