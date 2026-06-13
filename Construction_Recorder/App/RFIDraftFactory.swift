@@ -28,10 +28,25 @@ enum RFIDraftFactory {
             return value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? fallback : value
         }
 
-        let rfiManager = fieldValue("rfiManager", fallback: directoryDefaults.rfiManager)
-        let assignees = fieldValue("assignees", fallback: directoryDefaults.assignees)
-        let rfiManagerProcoreID = rfiManager == directoryDefaults.rfiManager ? directoryDefaults.rfiManagerID : nil
-        let assigneeProcoreIDs = assignees == directoryDefaults.assignees ? directoryDefaults.assigneeIDs : []
+        func firstNonEmpty(_ values: String...) -> String {
+            values.first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? ""
+        }
+
+        // Precedence for people/location/etc.: extracted value → the user's
+        // per-project default → the live Procore directory default → empty.
+        let rfiManager = fieldValue("rfiManager", fallback: firstNonEmpty(project.defaultRFIManager, directoryDefaults.rfiManager))
+        let assignees = fieldValue("assignees", fallback: firstNonEmpty(project.defaultAssignees, directoryDefaults.assignees))
+
+        let rfiManagerProcoreID: String? = {
+            if rfiManager == project.defaultRFIManager, let id = project.defaultRFIManagerProcoreID, !id.isEmpty { return id }
+            if rfiManager == directoryDefaults.rfiManager { return directoryDefaults.rfiManagerID }
+            return nil
+        }()
+        let assigneeProcoreIDs: [String] = {
+            if assignees == project.defaultAssignees, !project.defaultAssigneeProcoreIDs.isEmpty { return project.defaultAssigneeProcoreIDs }
+            if assignees == directoryDefaults.assignees { return directoryDefaults.assigneeIDs }
+            return []
+        }()
 
         let rfi = RFI(
             subject: fieldValue("subject"),
@@ -42,10 +57,10 @@ enum RFIDraftFactory {
             rfiManagerProcoreID: rfiManagerProcoreID,
             assignees: assignees,
             assigneeProcoreIDs: assigneeProcoreIDs,
-            responsibleContractor: fieldValue("responsibleContractor"),
-            specification: fieldValue("specification"),
+            responsibleContractor: fieldValue("responsibleContractor", fallback: project.defaultResponsibleContractor),
+            specification: fieldValue("specification", fallback: project.defaultSpecification),
             drawing: fieldValue("drawing"),
-            location: fieldValue("location"),
+            location: fieldValue("location", fallback: project.defaultLocation),
             costImpact: fieldValue("costImpact"),
             scheduleImpact: fieldValue("scheduleImpact"),
             project: project,

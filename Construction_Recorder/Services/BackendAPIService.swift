@@ -71,6 +71,20 @@ struct BackendAPIService: ProcoreAPIClient, SpeechTranscriptionService, RFIExtra
         return response.people.map(\.domainValue)
     }
 
+    func fetchRFIManagers(companyID: String, projectID: String) async throws -> [DirectoryPerson] {
+        var components = URLComponents(url: url(for: "/api/procore/rfi-managers"), resolvingAgainstBaseURL: false)
+        components?.queryItems = [
+            URLQueryItem(name: "company_id", value: companyID),
+            URLQueryItem(name: "project_id", value: projectID),
+        ]
+        guard let url = components?.url else {
+            throw BackendAPIError.invalidURL
+        }
+
+        let response: BackendDirectoryResponse = try await decodedResponse(for: URLRequest(url: url))
+        return response.people.map(\.domainValue)
+    }
+
     func submitRFI(_ request: RFISubmitRequest) async throws -> ProcoreRFICreationResult {
         var urlRequest = try jsonRequest(path: "/api/procore/rfis", body: RFISubmitRequestBody(request: request))
         urlRequest.setValue(request.idempotencyKey, forHTTPHeaderField: "Idempotency-Key")

@@ -10,6 +10,9 @@ struct ReviewRFIView: View {
     }
 
     @Bindable var rfi: RFI
+    var rfiManagers: [DirectoryPerson] = []
+    var assigneePeople: [DirectoryPerson] = []
+    var savedLocations: [String] = []
     var onAction: (Action) -> Void
 
     private var validationResult: RFIValidationResult {
@@ -67,9 +70,12 @@ struct ReviewRFIView: View {
                     }
 
                     VStack(alignment: .leading, spacing: ObliSpacing.md) {
-                        Label("Needs your input", systemImage: "exclamationmark.triangle")
-                            .font(ObliTypography.body(14, weight: .semibold))
-                            .foregroundStyle(ObliColors.amber)
+                        Label(
+                            missingRequiredCount > 0 ? "Needs your input" : "Confirm details",
+                            systemImage: missingRequiredCount > 0 ? "exclamationmark.triangle" : "checkmark.circle"
+                        )
+                        .font(ObliTypography.body(14, weight: .semibold))
+                        .foregroundStyle(missingRequiredCount > 0 ? ObliColors.amber : ObliColors.fieldGreen)
 
                         DatePicker(
                             "Due date",
@@ -87,8 +93,26 @@ struct ReviewRFIView: View {
                         )
                         .clipShape(RoundedRectangle(cornerRadius: ObliSpacing.controlRadius))
 
-                        ReviewField(title: "RFI manager", text: rfiManagerBinding, placeholder: "Select a person", isRequired: true, source: rfi.rfiManagerProcoreID == nil ? .required : .procore)
-                        ReviewField(title: "Assignees", text: assigneesBinding, placeholder: "Select assignees", isRequired: true, source: rfi.assigneeProcoreIDs.isEmpty ? .required : .procore)
+                        PickableReviewField(
+                            title: "RFI manager",
+                            text: rfiManagerBinding,
+                            people: rfiManagers,
+                            isRequired: true,
+                            source: rfi.rfiManagerProcoreID == nil ? .required : .procore
+                        ) { person in
+                            rfi.rfiManager = person.name
+                            rfi.rfiManagerProcoreID = person.id
+                        }
+                        PickableReviewField(
+                            title: "Assignees",
+                            text: assigneesBinding,
+                            people: assigneePeople,
+                            isRequired: true,
+                            source: rfi.assigneeProcoreIDs.isEmpty ? .required : .procore
+                        ) { person in
+                            rfi.assignees = person.name
+                            rfi.assigneeProcoreIDs = [person.id]
+                        }
                     }
                     .padding(ObliSpacing.lg)
                     .background(ObliColors.amberLight)
@@ -103,7 +127,7 @@ struct ReviewRFIView: View {
                             .font(ObliTypography.mono(11, weight: .semibold))
                             .foregroundStyle(ObliColors.slate600)
 
-                        ReviewField(title: "Location", text: $rfi.location, source: .fromNote)
+                        LocationReviewField(text: $rfi.location, savedLocations: savedLocations)
                         ReviewField(title: "Specification", text: $rfi.specification, source: .obli)
                         ReviewField(title: "Drawing", text: $rfi.drawing, source: .fromNote)
                         ReviewField(title: "Responsible contractor", text: $rfi.responsibleContractor, source: .procore)
@@ -300,6 +324,94 @@ private struct ReviewField: View {
             .overlay(
                 RoundedRectangle(cornerRadius: ObliSpacing.controlRadius)
                     .stroke(isRequired && text.isEmpty ? ObliColors.amberBorder : ObliColors.slate200, lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: ObliSpacing.controlRadius))
+        }
+    }
+}
+
+/// A review field you can type into OR pick from live Procore people. Picking
+/// sets the name + Procore ID together (so submit is always valid); typing keeps
+/// the manual text via the provided binding.
+private struct PickableReviewField: View {
+    var title: String
+    @Binding var text: String
+    var people: [DirectoryPerson]
+    var isRequired = false
+    var source: RFIFieldSource = .obli
+    var onPick: (DirectoryPerson) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            FieldLabel(title: title, isRequired: isRequired)
+
+            HStack(spacing: ObliSpacing.sm) {
+                TextField("Type or pick", text: $text)
+                    .font(ObliTypography.body(15))
+                    .textFieldStyle(.plain)
+
+                if !people.isEmpty {
+                    Menu {
+                        ForEach(people) { person in
+                            Button(person.name) { onPick(person) }
+                        }
+                    } label: {
+                        Image(systemName: "person.crop.circle.badge.plus")
+                            .font(.system(size: 18))
+                            .foregroundStyle(ObliColors.amber)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                SourceChip(source: source)
+            }
+            .frame(minHeight: ObliSpacing.tapTarget)
+            .padding(.horizontal, ObliSpacing.md)
+            .background(ObliColors.surface)
+            .overlay(
+                RoundedRectangle(cornerRadius: ObliSpacing.controlRadius)
+                    .stroke(isRequired && text.isEmpty ? ObliColors.amberBorder : ObliColors.slate200, lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: ObliSpacing.controlRadius))
+        }
+    }
+}
+
+/// Location field with a quick-pick menu of the project's saved locations.
+private struct LocationReviewField: View {
+    @Binding var text: String
+    var savedLocations: [String]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            FieldLabel(title: "Location", isRequired: false)
+
+            HStack(spacing: ObliSpacing.sm) {
+                TextField("Type or pick a saved location", text: $text)
+                    .font(ObliTypography.body(15))
+                    .textFieldStyle(.plain)
+
+                if !savedLocations.isEmpty {
+                    Menu {
+                        ForEach(savedLocations, id: \.self) { location in
+                            Button(location) { text = location }
+                        }
+                    } label: {
+                        Image(systemName: "mappin.circle")
+                            .font(.system(size: 18))
+                            .foregroundStyle(ObliColors.amber)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                SourceChip(source: .fromNote)
+            }
+            .frame(minHeight: ObliSpacing.tapTarget)
+            .padding(.horizontal, ObliSpacing.md)
+            .background(ObliColors.surface)
+            .overlay(
+                RoundedRectangle(cornerRadius: ObliSpacing.controlRadius)
+                    .stroke(ObliColors.slate200, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: ObliSpacing.controlRadius))
         }

@@ -225,6 +225,7 @@ protocol AuthService: Sendable {
 protocol ProcoreAPIClient: Sendable {
     func fetchProjects() async throws -> [ProcoreProjectSummary]
     func fetchDirectory(companyID: String, projectID: String) async throws -> [DirectoryPerson]
+    func fetchRFIManagers(companyID: String, projectID: String) async throws -> [DirectoryPerson]
     func submitRFI(_ request: RFISubmitRequest) async throws -> ProcoreRFICreationResult
     func uploadAttachment(_ request: ProcoreAttachmentUploadRequest) async throws -> ProcoreAttachmentUploadResult
     func fetchRFIStatus(companyID: String, projectID: String, rfiID: String) async throws -> ProcoreRFIStatusResult

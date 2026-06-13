@@ -596,6 +596,18 @@ async def procore_directory(company_id: str, project_id: str):
         raise HTTPException(status_code=error.status_code, detail=_procore_detail(error)) from error
 
 
+@app.get("/api/procore/rfi-managers")
+async def procore_rfi_managers(company_id: str, project_id: str):
+    # Only users Procore accepts as an RFI manager (a subset of the directory),
+    # so the app's manager picker can never produce an invalid submit.
+    try:
+        settings = await procore_client.get_valid_settings()
+        people = await procore_client.list_potential_rfi_managers(settings, company_id, project_id)
+        return {"people": [_map_person(p) for p in people]}
+    except ProcoreError as error:
+        raise HTTPException(status_code=error.status_code, detail=_procore_detail(error)) from error
+
+
 @app.post("/api/procore/rfis")
 async def procore_create_rfi(body: RFISubmitBody):
     if not body.projectID or not body.companyID:

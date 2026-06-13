@@ -18,6 +18,8 @@ struct AppRootView: View {
     @State private var projectRefreshErrorMessage: String?
     @State private var voiceNoteMessage: String?
     @State private var feedTab: ProjectFeedView.Tab = .record
+    @State private var settingsManagers: [DirectoryPerson] = []
+    @State private var settingsAssignees: [DirectoryPerson] = []
 
     private var selectedProject: Project? {
         if let selectedProjectID = environment.selectedProjectID {
@@ -83,7 +85,12 @@ struct AppRootView: View {
                         handleVoiceNoteEditAction(action, voiceNote: voiceNote)
                     }
                 case .review(let rfi):
-                    ReviewRFIView(rfi: rfi) { action in
+                    ReviewRFIView(
+                        rfi: rfi,
+                        rfiManagers: settingsManagers,
+                        assigneePeople: settingsAssignees,
+                        savedLocations: rfi.project?.savedLocations ?? []
+                    ) { action in
                         handleReviewAction(action, rfi: rfi)
                     }
                 case .preview(let rfi):
@@ -122,11 +129,17 @@ struct AppRootView: View {
                         user: environment.currentUser,
                         authState: environment.authConnectionState,
                         sessionExpiresAt: environment.authSessionExpiresAt,
+                        project: selectedProject,
+                        rfiManagers: settingsManagers,
+                        assigneePeople: settingsAssignees,
                         onReconnect: {
                             router.route = .login
                         },
                         onSignOut: {
                             signOut()
+                        },
+                        onSaveDefaults: {
+                            _ = saveContext("save project defaults")
                         }
                     ) {
                         router.back()
@@ -263,6 +276,7 @@ struct AppRootView: View {
         case .openRFI(let rfi):
             if rfi.status == .draft {
                 router.push(.review(rfi))
+                Task { await loadSettingsPeople(for: project) }
             } else {
                 router.push(.detail(rfi))
             }
@@ -274,6 +288,7 @@ struct AppRootView: View {
             deleteRFI(rfi)
         case .openSettings:
             router.push(.settings)
+            Task { await loadSettingsPeople(for: project) }
         case .changeProject:
             router.showProjectPicker()
         }
@@ -640,6 +655,7 @@ struct AppRootView: View {
             guard let project = voiceNote.project else { return }
             voiceNoteMessage = nil
             Task {
+                await loadSettingsPeople(for: project)
                 let directoryDefaults = await procoreDirectoryDefaults(for: project)
                 let context = ProjectExtractionContext(
                     projectName: project.name,
@@ -692,6 +708,18 @@ struct AppRootView: View {
                 }
             }
         }
+    }
+
+    /// Loads the live Procore people that power the Settings default-pickers.
+    /// Failures are non-fatal — the pickers fall back to manual entry.
+    private func loadSettingsPeople(for project: Project) async {
+        guard let companyID = project.procoreCompanyID, let projectID = project.procoreProjectID else {
+            settingsManagers = []
+            settingsAssignees = []
+            return
+        }
+        settingsManagers = (try? await environment.procoreAPIClient.fetchRFIManagers(companyID: companyID, projectID: projectID)) ?? []
+        settingsAssignees = (try? await environment.procoreAPIClient.fetchDirectory(companyID: companyID, projectID: projectID)) ?? []
     }
 
     private func procoreDirectoryDefaults(for project: Project) async -> ProcoreDirectoryDefaults {

@@ -12,6 +12,13 @@ final class Project: Identifiable {
     var role: String
     var phase: String
     var defaultRFIManager: String
+    var defaultRFIManagerProcoreID: String?
+    var defaultAssignees: String = ""
+    var defaultAssigneeProcoreIDs: [String] = []
+    var savedLocations: [String] = []
+    var defaultLocation: String = ""
+    var defaultResponsibleContractor: String = ""
+    var defaultSpecification: String = ""
     var lastSyncAt: Date?
     var createdAt: Date
     var updatedAt: Date
@@ -37,6 +44,13 @@ final class Project: Identifiable {
         role: String,
         phase: String,
         defaultRFIManager: String,
+        defaultRFIManagerProcoreID: String? = nil,
+        defaultAssignees: String = "",
+        defaultAssigneeProcoreIDs: [String] = [],
+        savedLocations: [String] = [],
+        defaultLocation: String = "",
+        defaultResponsibleContractor: String = "",
+        defaultSpecification: String = "",
         lastSyncAt: Date? = nil,
         createdAt: Date = Date(),
         updatedAt: Date = Date(),
@@ -52,6 +66,13 @@ final class Project: Identifiable {
         self.role = role
         self.phase = phase
         self.defaultRFIManager = defaultRFIManager
+        self.defaultRFIManagerProcoreID = defaultRFIManagerProcoreID
+        self.defaultAssignees = defaultAssignees
+        self.defaultAssigneeProcoreIDs = defaultAssigneeProcoreIDs
+        self.savedLocations = savedLocations
+        self.defaultLocation = defaultLocation
+        self.defaultResponsibleContractor = defaultResponsibleContractor
+        self.defaultSpecification = defaultSpecification
         self.lastSyncAt = lastSyncAt
         self.createdAt = createdAt
         self.updatedAt = updatedAt

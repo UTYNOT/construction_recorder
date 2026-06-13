@@ -56,6 +56,13 @@ struct FakeProcoreAPIClient: ProcoreAPIClient {
         ]
     }
 
+    func fetchRFIManagers(companyID: String, projectID: String) async throws -> [DirectoryPerson] {
+        [
+            DirectoryPerson(id: "D-1", name: "Nora Kim", role: "RFI manager"),
+            DirectoryPerson(id: "D-2", name: "Elena Voss", role: "Structural engineer"),
+        ]
+    }
+
     func submitRFI(_ request: RFISubmitRequest) async throws -> ProcoreRFICreationResult {
         let checksum = request.idempotencyKey.unicodeScalars.reduce(0) { partial, scalar in
             (partial + Int(scalar.value)) % 900
@@ -87,6 +94,10 @@ struct DisabledProcoreAPIClient: ProcoreAPIClient {
     }
 
     func fetchDirectory(companyID: String, projectID: String) async throws -> [DirectoryPerson] {
+        []
+    }
+
+    func fetchRFIManagers(companyID: String, projectID: String) async throws -> [DirectoryPerson] {
         []
     }
 

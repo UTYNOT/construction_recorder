@@ -53,6 +53,36 @@ struct RFIDraftFactoryTests {
         #expect(RFIDraftFactory.linkedDraft(associatedRFILocalID: UUID(), in: [draft]) == nil)
     }
 
+    @Test func usesProjectDefaultsWhenExtractionEmpty() {
+        let project = Project(
+            name: "Sandbox Test Project", code: "1234", address: "", role: "", phase: "", defaultRFIManager: "Nora Kim",
+            defaultRFIManagerProcoreID: "99519",
+            defaultAssignees: "Tony", defaultAssigneeProcoreIDs: ["100299"],
+            defaultLocation: "Level 2", defaultResponsibleContractor: "Acme Concrete", defaultSpecification: "03 30 00"
+        )
+        let note = makeVoiceNote(project)
+
+        let rfi = RFIDraftFactory.makeDraftRFI(from: note, project: project, extractedFields: [])
+
+        #expect(rfi.rfiManager == "Nora Kim")
+        #expect(rfi.rfiManagerProcoreID == "99519")
+        #expect(rfi.assignees == "Tony")
+        #expect(rfi.assigneeProcoreIDs == ["100299"])
+        #expect(rfi.location == "Level 2")
+        #expect(rfi.responsibleContractor == "Acme Concrete")
+        #expect(rfi.specification == "03 30 00")
+    }
+
+    @Test func extractedValueBeatsProjectDefault() {
+        let project = Project(name: "P", code: "C", address: "", role: "", phase: "", defaultRFIManager: "Nora Kim", defaultLocation: "Level 2")
+        let note = makeVoiceNote(project)
+        let fields = [ExtractedRFIField(key: "location", label: "Location", value: "Grid C4", source: .fromNote, confidence: 0.9, isRequired: false)]
+
+        let rfi = RFIDraftFactory.makeDraftRFI(from: note, project: project, extractedFields: fields)
+
+        #expect(rfi.location == "Grid C4")
+    }
+
     @Test func directoryDefaultManagerAppliedWithProcoreSourceAndID() {
         let project = makeProject()
         let note = makeVoiceNote(project)

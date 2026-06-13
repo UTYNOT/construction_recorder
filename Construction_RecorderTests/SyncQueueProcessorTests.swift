@@ -359,6 +359,10 @@ private actor RecordingProcoreAPIClient: ProcoreAPIClient {
         []
     }
 
+    func fetchRFIManagers(companyID: String, projectID: String) async throws -> [DirectoryPerson] {
+        []
+    }
+
     func submitRFI(_ request: RFISubmitRequest) async throws -> ProcoreRFICreationResult {
         requests.append(request)
         return ProcoreRFICreationResult(procoreID: "928812", procoreNumber: "RFI-777")
