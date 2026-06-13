@@ -92,6 +92,14 @@ struct BackendAPIService: ProcoreAPIClient, SpeechTranscriptionService, RFIExtra
         return response.domainValue
     }
 
+    func updateRFI(rfiID: String, _ request: RFISubmitRequest) async throws -> ProcoreRFICreationResult {
+        var urlRequest = try jsonRequest(path: "/api/procore/rfis/\(rfiID)", body: RFISubmitRequestBody(request: request))
+        urlRequest.httpMethod = "PUT"
+        urlRequest.setValue(request.idempotencyKey, forHTTPHeaderField: "Idempotency-Key")
+        let response: BackendRFISubmitResponse = try await decodedResponse(for: urlRequest)
+        return response.domainValue
+    }
+
     func uploadAttachment(_ request: ProcoreAttachmentUploadRequest) async throws -> ProcoreAttachmentUploadResult {
         var components = URLComponents(url: url(for: "/api/procore/rfis/\(request.rfiID)/attachments"), resolvingAgainstBaseURL: false)
         components?.queryItems = [
@@ -605,12 +613,28 @@ private struct BackendAttachmentUploadResponse: Decodable {
     }
 }
 
+private struct BackendThreadEntry: Decodable {
+    let domainValue: RFIThreadEntry
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: AnyCodingKey.self)
+        domainValue = RFIThreadEntry(
+            id: container.string(for: "id") ?? UUID().uuidString,
+            author: container.string(for: "author") ?? "",
+            body: container.string(for: "body") ?? "",
+            createdAt: container.date(for: "createdAt") ?? container.date(for: "created_at"),
+            isQuestion: container.bool(for: "isQuestion") ?? container.bool(for: "is_question") ?? false
+        )
+    }
+}
+
 private struct BackendRFIStatusResponse: Decodable {
     let status: RFIStatus
     let ballInCourt: String
     let responseText: String?
     let responseAuthor: String?
     let respondedAt: Date?
+    let thread: [RFIThreadEntry]
 
     var domainValue: ProcoreRFIStatusResult {
         ProcoreRFIStatusResult(
@@ -618,7 +642,8 @@ private struct BackendRFIStatusResponse: Decodable {
             ballInCourt: ballInCourt,
             responseText: responseText,
             responseAuthor: responseAuthor,
-            respondedAt: respondedAt
+            respondedAt: respondedAt,
+            thread: thread
         )
     }
 
@@ -627,6 +652,11 @@ private struct BackendRFIStatusResponse: Decodable {
         let dataContainer = try? container.nestedContainer(keyedBy: AnyCodingKey.self, forKey: "data")
         let rfiContainer = try? container.nestedContainer(keyedBy: AnyCodingKey.self, forKey: "rfi")
         let dataRFIContainer = try? dataContainer?.nestedContainer(keyedBy: AnyCodingKey.self, forKey: "rfi")
+
+        let threadEntries = (try? container.decodeIfPresent([BackendThreadEntry].self, forKey: AnyCodingKey(stringValue: "thread")))
+            ?? (dataContainer.flatMap { try? $0.decodeIfPresent([BackendThreadEntry].self, forKey: AnyCodingKey(stringValue: "thread")) })
+            ?? nil
+        thread = threadEntries?.map(\.domainValue) ?? []
 
         status = RFIStatus.backendValue(
             container.string(for: "status")

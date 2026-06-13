@@ -39,6 +39,23 @@ struct RFIDraftFactoryTests {
         #expect(rfi.question == "Confirm direction?")
     }
 
+    @Test func rfiThreadEntryRoundTrips() throws {
+        let entry = RFIThreadEntry(id: "100711", author: "Nora Kim", body: "Use option B", createdAt: Date(timeIntervalSince1970: 1000), isQuestion: false)
+        let data = try JSONEncoder().encode([entry])
+        let decoded = try JSONDecoder().decode([RFIThreadEntry].self, from: data)
+        #expect(decoded == [entry])
+    }
+
+    @Test func rfiHoldsConversationThread() {
+        let rfi = RFI(subject: "S", question: "Q", status: .awaitingResponse)
+        rfi.thread = [
+            RFIThreadEntry(id: "q", author: "You", body: "What material?", createdAt: nil, isQuestion: true),
+            RFIThreadEntry(id: "a1", author: "Architect", body: "Wood", createdAt: nil, isQuestion: false),
+        ]
+        #expect(rfi.thread.count == 2)
+        #expect(rfi.thread.first?.isQuestion == true)
+    }
+
     @Test func linkedDraftReturnsOnlyTheMatchingDraft() {
         let project = makeProject()
         let draft = RFI(subject: "Draft", question: "q?", status: .draft, project: project)

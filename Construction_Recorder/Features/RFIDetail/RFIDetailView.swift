@@ -7,12 +7,22 @@ struct RFIDetailView: View {
         case markClosed
         case reopen
         case logNote
+        case editRFI
+        case addComment(String)
     }
 
     var rfi: RFI
     var syncJobs: [SyncJob] = []
     var onAction: (Action) -> Void
     var onBack: () -> Void
+
+    @State private var commentText = ""
+
+    /// The RFI exists in Procore, so post-submit actions (edit, comment, refresh)
+    /// are available regardless of open/closed status.
+    private var isInProcore: Bool {
+        rfi.procoreID != nil || rfi.procoreNumber != nil
+    }
 
     private var statusTone: ObliBadge.Tone {
         switch rfi.status {
@@ -104,24 +114,10 @@ struct RFIDetailView: View {
                         }
                     }
 
-                    if shouldShowResponseCard {
-                        ObliCard(accent: ObliColors.fieldGreen) {
-                            VStack(alignment: .leading, spacing: ObliSpacing.md) {
-                                Text("Response")
-                                    .font(ObliTypography.mono(11, weight: .semibold))
-                                    .foregroundStyle(ObliColors.slate600)
-
-                                Text(rfi.responseText)
-                                    .font(ObliTypography.body(14))
-                                    .foregroundStyle(ObliColors.slate800)
-                                    .lineSpacing(3)
-
-                                if !rfi.responseAuthor.isEmpty {
-                                    Text(rfi.responseAuthor)
-                                        .font(ObliTypography.mono(11))
-                                        .foregroundStyle(ObliColors.slate600)
-                                }
-                            }
+                    if isInProcore {
+                        ConversationCard(rfi: rfi, commentText: $commentText) { text in
+                            onAction(.addComment(text))
+                            commentText = ""
                         }
                     }
 
@@ -170,8 +166,19 @@ struct RFIDetailView: View {
             VStack(spacing: ObliSpacing.sm) {
                 HStack(spacing: ObliSpacing.md) {
                     ObliButton(title: "Open in Procore", systemImage: "link", variant: .secondary) {}
-                    ObliButton(title: "Log note", systemImage: "square.and.pencil", variant: .secondary) {
-                        onAction(.logNote)
+                    if isInProcore {
+                        ObliButton(title: "Edit RFI", systemImage: "pencil", variant: .secondary) {
+                            onAction(.editRFI)
+                        }
+                    } else {
+                        ObliButton(title: "Log note", systemImage: "square.and.pencil", variant: .secondary) {
+                            onAction(.logNote)
+                        }
+                    }
+                }
+                if rfi.status == .closed {
+                    ObliButton(title: "Refresh Procore status", systemImage: "arrow.triangle.2.circlepath", variant: .secondary) {
+                        onAction(.refreshStatus)
                     }
                 }
                 ObliButton(title: primaryActionTitle, systemImage: primaryActionIcon, isDisabled: primaryActionIsDisabled) {
@@ -253,6 +260,100 @@ struct RFIDetailView: View {
 
     private var shouldShowContextSource: Bool {
         !rfi.aiContextSource.isEmpty && (rfi.aiContextAccepted || rfi.loggedNote.isEmpty)
+    }
+}
+
+private struct ConversationCard: View {
+    var rfi: RFI
+    @Binding var commentText: String
+    var onSend: (String) -> Void
+
+    private var trimmed: String {
+        commentText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    var body: some View {
+        ObliCard {
+            VStack(alignment: .leading, spacing: ObliSpacing.md) {
+                Text("Conversation")
+                    .font(ObliTypography.mono(11, weight: .semibold))
+                    .foregroundStyle(ObliColors.slate600)
+
+                if rfi.thread.isEmpty {
+                    if !rfi.responseText.isEmpty {
+                        ThreadBubble(author: rfi.responseAuthor.isEmpty ? "Procore" : rfi.responseAuthor, text: rfi.responseText, isQuestion: false, date: rfi.respondedAt)
+                    } else {
+                        Text("No replies yet. Add a comment for the office, or refresh to pull the latest from Procore.")
+                            .font(ObliTypography.body(13))
+                            .foregroundStyle(ObliColors.slate600)
+                            .lineSpacing(3)
+                    }
+                } else {
+                    ForEach(rfi.thread) { entry in
+                        ThreadBubble(
+                            author: entry.author.isEmpty ? (entry.isQuestion ? "Question" : "Procore") : entry.author,
+                            text: entry.body,
+                            isQuestion: entry.isQuestion,
+                            date: entry.createdAt
+                        )
+                    }
+                }
+
+                HStack(spacing: ObliSpacing.sm) {
+                    TextField("Add a comment for the office…", text: $commentText, axis: .vertical)
+                        .font(ObliTypography.body(15))
+                        .textFieldStyle(.plain)
+                    Button {
+                        if !trimmed.isEmpty { onSend(trimmed) }
+                    } label: {
+                        Image(systemName: "paperplane.fill")
+                            .font(.system(size: 18))
+                            .foregroundStyle(trimmed.isEmpty ? ObliColors.slate400 : ObliColors.amber)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(trimmed.isEmpty)
+                }
+                .padding(.horizontal, ObliSpacing.md)
+                .frame(minHeight: ObliSpacing.tapTarget)
+                .background(ObliColors.surface)
+                .overlay(
+                    RoundedRectangle(cornerRadius: ObliSpacing.controlRadius)
+                        .stroke(ObliColors.slate200, lineWidth: 1)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: ObliSpacing.controlRadius))
+            }
+        }
+    }
+}
+
+private struct ThreadBubble: View {
+    var author: String
+    var text: String
+    var isQuestion: Bool
+    var date: Date?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(author)
+                    .font(ObliTypography.body(13, weight: .semibold))
+                    .foregroundStyle(ObliColors.slate950)
+                Spacer()
+                if let date {
+                    Text(date, format: .dateTime.month().day().hour().minute())
+                        .font(ObliTypography.mono(10))
+                        .foregroundStyle(ObliColors.slate400)
+                }
+            }
+            Text(text)
+                .font(ObliTypography.body(14))
+                .foregroundStyle(ObliColors.slate800)
+                .lineSpacing(3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(ObliSpacing.md)
+        .background(isQuestion ? ObliColors.amberLight : ObliColors.slate100)
+        .clipShape(RoundedRectangle(cornerRadius: ObliSpacing.controlRadius))
     }
 }
 

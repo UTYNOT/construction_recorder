@@ -1,6 +1,15 @@
 import Foundation
 import SwiftData
 
+/// One entry in an RFI's Procore conversation — the original question or a reply.
+struct RFIThreadEntry: Codable, Hashable, Identifiable, Sendable {
+    var id: String
+    var author: String
+    var body: String
+    var createdAt: Date?
+    var isQuestion: Bool
+}
+
 @Model
 final class RFI: Identifiable {
     @Attribute(.unique) var localID: UUID
@@ -31,6 +40,7 @@ final class RFI: Identifiable {
     var loggedNote: String
     var responseText: String
     var responseAuthor: String
+    var thread: [RFIThreadEntry] = []
     var createdAt: Date
     var updatedAt: Date
     var submittedAt: Date?

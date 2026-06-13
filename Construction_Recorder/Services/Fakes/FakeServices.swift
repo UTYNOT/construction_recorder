@@ -71,6 +71,10 @@ struct FakeProcoreAPIClient: ProcoreAPIClient {
         return ProcoreRFICreationResult(procoreID: "fake-\(suffix)", procoreNumber: "RFI-\(suffix)")
     }
 
+    func updateRFI(rfiID: String, _ request: RFISubmitRequest) async throws -> ProcoreRFICreationResult {
+        ProcoreRFICreationResult(procoreID: rfiID, procoreNumber: request.subject)
+    }
+
     func uploadAttachment(_ request: ProcoreAttachmentUploadRequest) async throws -> ProcoreAttachmentUploadResult {
         ProcoreAttachmentUploadResult(procoreAttachmentID: "ATT-\(request.attachmentLocalID.uuidString)")
     }
@@ -102,6 +106,10 @@ struct DisabledProcoreAPIClient: ProcoreAPIClient {
     }
 
     func submitRFI(_ request: RFISubmitRequest) async throws -> ProcoreRFICreationResult {
+        throw DisabledProcoreAPIError.disabled
+    }
+
+    func updateRFI(rfiID: String, _ request: RFISubmitRequest) async throws -> ProcoreRFICreationResult {
         throw DisabledProcoreAPIError.disabled
     }
 

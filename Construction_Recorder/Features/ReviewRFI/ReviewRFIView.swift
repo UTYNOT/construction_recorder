@@ -7,12 +7,14 @@ struct ReviewRFIView: View {
         case acceptAIContext
         case logNoteInstead
         case preview
+        case saveChanges
     }
 
     @Bindable var rfi: RFI
     var rfiManagers: [DirectoryPerson] = []
     var assigneePeople: [DirectoryPerson] = []
     var savedLocations: [String] = []
+    var isEditingExisting = false
     var onAction: (Action) -> Void
 
     private var validationResult: RFIValidationResult {
@@ -36,9 +38,9 @@ struct ReviewRFIView: View {
                 .foregroundStyle(ObliColors.slate600)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Review RFI")
+                    Text(isEditingExisting ? "Edit RFI" : "Review RFI")
                         .font(ObliTypography.title())
-                    Text("New RFI · Draft")
+                    Text(isEditingExisting ? "Editing · \(rfi.procoreNumber ?? "RFI")" : "New RFI · Draft")
                         .font(ObliTypography.mono(11))
                         .foregroundStyle(ObliColors.slate600)
                 }
@@ -152,20 +154,37 @@ struct ReviewRFIView: View {
             }
 
             VStack(spacing: ObliSpacing.sm) {
-                ObliButton(
-                    title: missingRequiredCount == 0 ? "Preview Procore RFI" : "Add \(missingRequiredCount) required field\(missingRequiredCount == 1 ? "" : "s")",
-                    systemImage: "doc.text.magnifyingglass",
-                    isDisabled: missingRequiredCount > 0
-                ) {
-                    onAction(.preview)
-                }
+                if isEditingExisting {
+                    ObliButton(
+                        title: missingRequiredCount == 0 ? "Save changes" : "Add \(missingRequiredCount) required field\(missingRequiredCount == 1 ? "" : "s")",
+                        systemImage: "checkmark",
+                        isDisabled: missingRequiredCount > 0
+                    ) {
+                        onAction(.saveChanges)
+                    }
 
-                Button("Save draft") {
-                    onAction(.saveDraft)
+                    Button("Cancel") {
+                        onAction(.cancel)
+                    }
+                    .font(ObliTypography.body(14, weight: .semibold))
+                    .foregroundStyle(ObliColors.slate600)
+                    .frame(minHeight: ObliSpacing.tapTarget)
+                } else {
+                    ObliButton(
+                        title: missingRequiredCount == 0 ? "Preview Procore RFI" : "Add \(missingRequiredCount) required field\(missingRequiredCount == 1 ? "" : "s")",
+                        systemImage: "doc.text.magnifyingglass",
+                        isDisabled: missingRequiredCount > 0
+                    ) {
+                        onAction(.preview)
+                    }
+
+                    Button("Save draft") {
+                        onAction(.saveDraft)
+                    }
+                    .font(ObliTypography.body(14, weight: .semibold))
+                    .foregroundStyle(ObliColors.slate600)
+                    .frame(minHeight: ObliSpacing.tapTarget)
                 }
-                .font(ObliTypography.body(14, weight: .semibold))
-                .foregroundStyle(ObliColors.slate600)
-                .frame(minHeight: ObliSpacing.tapTarget)
             }
             .padding(ObliSpacing.lg)
             .background(ObliColors.surface)

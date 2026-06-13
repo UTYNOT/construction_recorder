@@ -142,6 +142,70 @@ struct SyncQueueProcessor {
         }
     }
 
+    /// Pushes post-submit edits to an existing Procore RFI (PATCH). The RFI must
+    /// already have a Procore id/number.
+    func syncUpdateRFIJob(_ job: SyncJob, rfis: [RFI], isNetworkReachable: Bool) async {
+        guard let rfi = rfis.first(where: { $0.localID == job.entityLocalID }) else { return }
+        guard let rfiID = rfi.procoreID ?? rfi.procoreNumber, rfi.isProcoreDestinationReady else {
+            job.state = .failed
+            job.lastError = "This RFI is not in Procore yet."
+            job.updatedAt = now()
+            _ = save("skip RFI update without Procore id")
+            return
+        }
+        guard isNetworkReachable else {
+            job.state = .queued
+            job.updatedAt = now()
+            _ = save("keep RFI update queued offline")
+            return
+        }
+
+        job.state = .running
+        job.retryCount += 1
+        job.lastError = nil
+        job.updatedAt = now()
+        _ = save("start RFI update")
+
+        let request = RFISubmitRequest(
+            localID: rfi.localID,
+            idempotencyKey: "\(rfi.idempotencyKey)-update-\(job.localID.uuidString)",
+            subject: rfi.subject,
+            question: rfi.question,
+            kind: rfi.kind,
+            dueDate: rfi.dueDate,
+            rfiManager: rfi.rfiManager,
+            rfiManagerProcoreID: rfi.rfiManagerProcoreID,
+            assignees: rfi.assignees,
+            assigneeProcoreIDs: rfi.assigneeProcoreIDs,
+            responsibleContractor: rfi.responsibleContractor,
+            specification: rfi.specification,
+            drawing: rfi.drawing,
+            location: rfi.location,
+            costCode: rfi.costCode,
+            costImpact: rfi.costImpact,
+            scheduleImpact: rfi.scheduleImpact,
+            projectID: rfi.project?.procoreProjectID,
+            companyID: rfi.project?.procoreCompanyID
+        )
+
+        do {
+            _ = try await procoreAPIClient.updateRFI(rfiID: rfiID, request)
+            job.state = .succeeded
+            job.lastError = nil
+            job.nextRetryAt = nil
+            job.updatedAt = now()
+            rfi.updatedAt = now()
+            rfi.project?.lastSyncAt = now()
+            _ = save("complete RFI update")
+        } catch {
+            job.state = .failed
+            job.lastError = error.localizedDescription
+            job.nextRetryAt = Calendar.current.date(byAdding: .minute, value: min(30, max(5, job.retryCount * 5)), to: now())
+            job.updatedAt = now()
+            _ = save("record RFI update failure")
+        }
+    }
+
     func syncRFIStatusJob(_ job: SyncJob, rfis: [RFI], isNetworkReachable: Bool) async {
         guard job.operation == .fetchStatus else { return }
         guard let rfi = rfis.first(where: { $0.localID == job.entityLocalID }) else { return }
@@ -172,6 +236,9 @@ struct SyncQueueProcessor {
         do {
             let status = try await procoreAPIClient.fetchRFIStatus(companyID: companyID, projectID: projectID, rfiID: rfiID)
             rfi.status = status.status
+            if !status.thread.isEmpty {
+                rfi.thread = status.thread
+            }
             if !status.ballInCourt.isEmpty {
                 rfi.ballInCourt = status.ballInCourt
             }

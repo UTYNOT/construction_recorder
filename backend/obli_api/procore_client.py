@@ -272,6 +272,43 @@ async def create_rfi(
     )
 
 
+async def update_rfi(
+    settings: Settings,
+    company_id: str,
+    project_id: str,
+    rfi_id: str,
+    *,
+    subject: str | None = None,
+    due_date: str | None = None,
+    location: str | None = None,
+    rfi_manager_id: str | None = None,
+    assignee_ids: list[str] | None = None,
+) -> dict[str, Any]:
+    # Patch the top-level RFI fields that are safe to change after creation.
+    # The question body is intentionally not patched here (it lives under
+    # questions with answers); use a reply/comment for clarifications instead.
+    rfi: dict[str, Any] = {}
+    if subject is not None:
+        rfi["subject"] = subject
+    if due_date:
+        rfi["due_date"] = due_date
+    if location is not None:
+        rfi["location"] = location
+    if rfi_manager_id:
+        rfi["rfi_manager_id"] = int_or_str(rfi_manager_id)
+    if assignee_ids:
+        rfi["assignee_ids"] = [int_or_str(a) for a in assignee_ids]
+
+    return await _request(
+        settings,
+        "PATCH",
+        f"/rest/v1.0/projects/{project_id}/rfis/{rfi_id}",
+        company_id=company_id,
+        params={"company_id": company_id},
+        json_body={"rfi": rfi},
+    )
+
+
 async def get_rfi(settings: Settings, company_id: str, project_id: str, rfi_id: str) -> dict[str, Any]:
     return await _request(
         settings,

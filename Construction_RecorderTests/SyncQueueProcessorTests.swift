@@ -368,6 +368,10 @@ private actor RecordingProcoreAPIClient: ProcoreAPIClient {
         return ProcoreRFICreationResult(procoreID: "928812", procoreNumber: "RFI-777")
     }
 
+    func updateRFI(rfiID: String, _ request: RFISubmitRequest) async throws -> ProcoreRFICreationResult {
+        ProcoreRFICreationResult(procoreID: rfiID, procoreNumber: "RFI-777")
+    }
+
     func uploadAttachment(_ request: ProcoreAttachmentUploadRequest) async throws -> ProcoreAttachmentUploadResult {
         attachmentUploadRequests.append(request)
         if let attachmentUploadError {

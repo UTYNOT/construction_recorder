@@ -56,6 +56,23 @@ struct ProcoreRFIStatusResult: Sendable {
     let responseText: String?
     let responseAuthor: String?
     let respondedAt: Date?
+    let thread: [RFIThreadEntry]
+
+    init(
+        status: RFIStatus,
+        ballInCourt: String,
+        responseText: String?,
+        responseAuthor: String?,
+        respondedAt: Date?,
+        thread: [RFIThreadEntry] = []
+    ) {
+        self.status = status
+        self.ballInCourt = ballInCourt
+        self.responseText = responseText
+        self.responseAuthor = responseAuthor
+        self.respondedAt = respondedAt
+        self.thread = thread
+    }
 }
 
 struct ProcoreRFICreationResult: Sendable {
@@ -227,6 +244,7 @@ protocol ProcoreAPIClient: Sendable {
     func fetchDirectory(companyID: String, projectID: String) async throws -> [DirectoryPerson]
     func fetchRFIManagers(companyID: String, projectID: String) async throws -> [DirectoryPerson]
     func submitRFI(_ request: RFISubmitRequest) async throws -> ProcoreRFICreationResult
+    func updateRFI(rfiID: String, _ request: RFISubmitRequest) async throws -> ProcoreRFICreationResult
     func uploadAttachment(_ request: ProcoreAttachmentUploadRequest) async throws -> ProcoreAttachmentUploadResult
     func fetchRFIStatus(companyID: String, projectID: String, rfiID: String) async throws -> ProcoreRFIStatusResult
     func logRFINote(_ request: ProcoreRFINoteRequest) async throws

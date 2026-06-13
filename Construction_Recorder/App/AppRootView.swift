@@ -20,6 +20,7 @@ struct AppRootView: View {
     @State private var feedTab: ProjectFeedView.Tab = .record
     @State private var settingsManagers: [DirectoryPerson] = []
     @State private var settingsAssignees: [DirectoryPerson] = []
+    @State private var isEditingRFI = false
 
     private var selectedProject: Project? {
         if let selectedProjectID = environment.selectedProjectID {
@@ -89,7 +90,8 @@ struct AppRootView: View {
                         rfi: rfi,
                         rfiManagers: settingsManagers,
                         assigneePeople: settingsAssignees,
-                        savedLocations: rfi.project?.savedLocations ?? []
+                        savedLocations: rfi.project?.savedLocations ?? [],
+                        isEditingExisting: isEditingRFI
                     ) { action in
                         handleReviewAction(action, rfi: rfi)
                     }
@@ -738,7 +740,28 @@ struct AppRootView: View {
     private func handleReviewAction(_ action: ReviewRFIView.Action, rfi: RFI) {
         switch action {
         case .cancel:
+            isEditingRFI = false
             router.back()
+        case .saveChanges:
+            isEditingRFI = false
+            rfi.updatedAt = Date()
+            if saveContext("save RFI edits") {
+                router.back()
+                Task {
+                    await refreshNetworkState()
+                    let updateJob = SyncJob(
+                        operation: .updateRFI,
+                        entityLocalID: rfi.localID,
+                        idempotencyKey: "\(rfi.idempotencyKey)-update-\(UUID().uuidString)",
+                        payloadSummary: "Update \(rfi.subject)"
+                    )
+                    modelContext.insert(updateJob)
+                    _ = saveContext("queue RFI update")
+                    await syncQueueProcessor.syncUpdateRFIJob(updateJob, rfis: rfis, isNetworkReachable: isNetworkReachable)
+                    let refreshJob = statusJob(for: rfi)
+                    await syncQueueProcessor.syncRFIStatusJob(refreshJob, rfis: rfis, isNetworkReachable: isNetworkReachable)
+                }
+            }
         case .saveDraft:
             rfi.status = .draft
             rfi.updatedAt = Date()
@@ -899,6 +922,23 @@ struct AppRootView: View {
             rfi.status = rfi.responseText.isEmpty ? .awaitingResponse : .responded
             rfi.updatedAt = Date()
             saveContext("reopen RFI")
+        case .editRFI:
+            isEditingRFI = true
+            router.push(.review(rfi))
+            if let project = rfi.project {
+                Task { await loadSettingsPeople(for: project) }
+            }
+        case .addComment(let text):
+            rfi.loggedNote = text
+            rfi.updatedAt = Date()
+            if saveContext("add RFI comment") {
+                queueRFINoteSync(for: rfi)
+                Task {
+                    await refreshNetworkState()
+                    let job = statusJob(for: rfi)
+                    await syncQueueProcessor.syncRFIStatusJob(job, rfis: rfis, isNetworkReachable: isNetworkReachable)
+                }
+            }
         case .logNote:
             cameFromDetailForNote = true
             router.push(.logNote(rfi))
@@ -922,6 +962,8 @@ struct AppRootView: View {
             await syncQueueProcessor.syncAttachmentJob(job, rfis: rfis, isNetworkReachable: isNetworkReachable)
         } else if job.operation == .logRFINote {
             await syncRFINoteJob(job)
+        } else if job.operation == .updateRFI {
+            await syncQueueProcessor.syncUpdateRFIJob(job, rfis: rfis, isNetworkReachable: isNetworkReachable)
         } else {
             await syncCreateRFIJob(job)
         }

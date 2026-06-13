@@ -197,6 +197,7 @@ struct ProjectFeedView: View {
                 Button(role: .destructive, action: delete) {
                     Label("Delete", systemImage: "trash")
                 }
+                .tint(ObliColors.brickRed)
             }
             .contextMenu {
                 Button(deleteLabel, systemImage: "trash", role: .destructive, action: delete)

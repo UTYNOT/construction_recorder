@@ -361,17 +361,42 @@ def _map_status(rfi: dict[str, Any]) -> dict[str, Any]:
     else:
         ball_name = ball or ""
 
+    def _author(entry: dict[str, Any]) -> str:
+        by = entry.get("created_by")
+        return by.get("name", "") if isinstance(by, dict) else ""
+
+    # Full conversation: the original question(s) followed by each reply.
+    thread: list[dict[str, Any]] = []
     answers: list[dict[str, Any]] = []
     for question in rfi.get("questions") or []:
-        if isinstance(question, dict):
-            answers.extend(a for a in (question.get("answers") or []) if isinstance(a, dict))
+        if not isinstance(question, dict):
+            continue
+        q_body = question.get("plain_text_body") or question.get("body")
+        if q_body:
+            thread.append({
+                "id": str(question.get("id") or "question"),
+                "author": _author(question),
+                "body": q_body,
+                "createdAt": question.get("created_at"),
+                "isQuestion": True,
+            })
+        for answer in question.get("answers") or []:
+            if not isinstance(answer, dict):
+                continue
+            answers.append(answer)
+            thread.append({
+                "id": str(answer.get("id") or ""),
+                "author": _author(answer),
+                "body": answer.get("plain_text_body") or answer.get("body") or "",
+                "createdAt": answer.get("created_at"),
+                "isQuestion": False,
+            })
 
     response_text = response_author = responded_at = None
     if answers:
         last = answers[-1]
-        response_text = last.get("body") or last.get("plain_text_body")
-        author = last.get("created_by")
-        response_author = author.get("name") if isinstance(author, dict) else None
+        response_text = last.get("plain_text_body") or last.get("body")
+        response_author = _author(last) or None
         responded_at = last.get("created_at")
 
     return {
@@ -381,6 +406,7 @@ def _map_status(rfi: dict[str, Any]) -> dict[str, Any]:
             "response": response_text,
             "response_author": response_author,
             "responded_at": responded_at,
+            "thread": thread,
         }
     }
 
@@ -630,6 +656,30 @@ async def procore_create_rfi(body: RFISubmitBody):
         rfi = created.get("rfi") if isinstance(created, dict) and "rfi" in created else created
         rfi = rfi or {}
         return {"rfi": {"id": str(rfi.get("id") or ""), "number": str(rfi.get("number") or rfi.get("full_number") or "")}}
+    except ProcoreError as error:
+        raise HTTPException(status_code=error.status_code, detail=_procore_detail(error)) from error
+
+
+@app.put("/api/procore/rfis/{rfi_id}")
+async def procore_update_rfi(rfi_id: str, body: RFISubmitBody):
+    if not body.projectID or not body.companyID:
+        raise HTTPException(status_code=400, detail={"code": "missing_destination", "message": "projectID and companyID are required."})
+    try:
+        settings = await procore_client.get_valid_settings()
+        updated = await procore_client.update_rfi(
+            settings,
+            body.companyID,
+            body.projectID,
+            rfi_id,
+            subject=body.subject,
+            due_date=body.dueDate,
+            location=body.location,
+            rfi_manager_id=body.rfiManagerProcoreID,
+            assignee_ids=body.assigneeProcoreIDs,
+        )
+        rfi = updated.get("rfi") if isinstance(updated, dict) and "rfi" in updated else updated
+        rfi = rfi or {}
+        return {"rfi": {"id": str(rfi.get("id") or rfi_id), "number": str(rfi.get("number") or rfi.get("full_number") or "")}}
     except ProcoreError as error:
         raise HTTPException(status_code=error.status_code, detail=_procore_detail(error)) from error
 
