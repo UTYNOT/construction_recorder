@@ -103,12 +103,14 @@ struct ProjectFeedView: View {
     }
 
     private var recordTab: some View {
-        VStack(spacing: ObliSpacing.lg) {
+        VStack(spacing: 0) {
             SyncStrip(state: syncState)
 
-            Spacer(minLength: 0)
+            // Equal flexible space above/below keeps the mic vertically centered —
+            // the focal point sits where a foreman's thumb naturally lands, and it
+            // stays centered across iPhone sizes (SE through Pro Max).
+            Spacer(minLength: ObliSpacing.lg)
 
-            // Inline capture — records in place, no screen change.
             RecordTabCapture(
                 service: audioRecorderService,
                 projectID: project.localID,
@@ -116,25 +118,28 @@ struct ProjectFeedView: View {
             )
             .id(project.localID)
 
-            Text("Obli turns your note into an RFI you can review before it goes to Procore — no trip back to the office.")
-                .font(ObliTypography.body(13))
-                .foregroundStyle(ObliColors.slate600)
-                .multilineTextAlignment(.center)
-                .lineSpacing(3)
-                .padding(.horizontal, ObliSpacing.lg)
+            Spacer(minLength: ObliSpacing.lg)
 
-            Spacer(minLength: 0)
+            // Supporting context + list link sit at the bottom so they don't push
+            // the mic off-center.
+            VStack(spacing: ObliSpacing.md) {
+                Text("Obli turns your note into an RFI you can review before it goes to Procore — no trip back to the office.")
+                    .font(ObliTypography.body(13))
+                    .foregroundStyle(ObliColors.slate600)
+                    .multilineTextAlignment(.center)
+                    .lineSpacing(3)
 
-            if !recordings.isEmpty || !rfis.isEmpty {
-                Button {
-                    tab = .activity
-                } label: {
-                    Label("View \(recordings.count + rfis.count) recording\(recordings.count + rfis.count == 1 ? "" : "s") & RFIs", systemImage: "tray.full")
-                        .font(ObliTypography.body(14, weight: .semibold))
-                        .foregroundStyle(ObliColors.blueprintBlue)
-                        .frame(minHeight: ObliSpacing.tapTarget)
+                if !recordings.isEmpty || !rfis.isEmpty {
+                    Button {
+                        tab = .activity
+                    } label: {
+                        Label("View \(recordings.count + rfis.count) recording\(recordings.count + rfis.count == 1 ? "" : "s") & RFIs", systemImage: "tray.full")
+                            .font(ObliTypography.body(14, weight: .semibold))
+                            .foregroundStyle(ObliColors.blueprintBlue)
+                            .frame(minHeight: ObliSpacing.tapTarget)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
         }
         .padding(ObliSpacing.lg)
@@ -314,7 +319,7 @@ private struct RecordTabCapture: View {
     var body: some View {
         CaptureView(controller: controller, onCaptured: onCaptured)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, ObliSpacing.xl)
+            .padding(.vertical, ObliSpacing.lg)
             .padding(.horizontal, ObliSpacing.lg)
             .background(ObliColors.surface)
             .overlay(

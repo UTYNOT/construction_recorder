@@ -25,7 +25,9 @@ struct VoiceButton: View {
                 Circle()
                     .fill(fill)
                     .frame(width: size, height: size)
-                    .shadow(color: fill.opacity(0.28), radius: 18, x: 0, y: 10)
+                    // Neutral depth shadow — a colored glow read as a stray green
+                    // "highlight" bleeding into the surrounding card.
+                    .shadow(color: ObliColors.slate950.opacity(0.18), radius: 12, x: 0, y: 6)
 
                 Image(systemName: isRecording ? "stop.fill" : "mic.fill")
                     .font(.system(size: size * 0.34, weight: .bold))

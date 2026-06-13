@@ -54,6 +54,10 @@ agent could reasonably get wrong.**
 - **Decision:** Each `RFIThreadEntry` carries `[RFIResponseAttachment]` (id/filename/contentType only). The app downloads bytes through `GET /api/procore/rfis/{id}/attachments/{aid}` (backend fetches the signed Procore URL with the access token server-side) to a temp file, shown in QuickLook (`QuickLookPreview`) for PDFs and images alike.
 - **Why:** Procore answer/question `attachments[].url` is a signed URL that **requires the bearer token** (401 without) — so the token must stay server-side; the proxy resolves the attachment id within the RFI itself (no arbitrary-URL proxying → no SSRF). Validated live on sandbox RFI #6 (a PDF + a PNG). See findings doc.
 
+### Record screen: centered mic, neutral depth, size-adaptive
+- **Decision:** `VoiceButton`'s resting shadow is neutral slate, not a green glow (the colored halo read as a stray "highlight" bleeding into the card). The Record tab centers the mic with equal flexible spacers and drops the helper text + "View N recordings" link to the bottom, so the mic is the focal point near thumb reach; the capture card padding is trimmed so nothing clips on small iPhones (SE). Layout is Spacer-driven with no fixed total height → adapts SE→Pro Max.
+- **Why:** foreman ergonomics + the recurring "weird green" feedback; the screen must work across the iPhone sizes a crew might carry.
+
 ### Color semantics: green is reserved
 - **Decision:** Green (`fieldGreen` / `.green`) is only for the record mic and success/ready *status* (synced, responded, transcribed, online, Procore-ready). Neutral interactive controls (audio play button, attachment cards) use `blueprintBlue`/neutral slate. Empty "No location / No spec" chips are hidden rather than shown grey.
 - **Why:** Stray green on the play button and attachment accents made styling feel random and diluted the mic semantic; decluttering empty chips cut noise the field user scans past.
