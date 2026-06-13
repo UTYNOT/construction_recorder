@@ -152,11 +152,12 @@ struct AttachmentsEditor: View {
     // MARK: - Actions
 
     private func previewAttachment(_ attachment: Attachment) {
-        previewItem = PreviewItem(id: attachment.localID.uuidString, url: URL(fileURLWithPath: attachment.localFilePath))
+        previewItem = PreviewItem(id: attachment.localID.uuidString, url: AttachmentPaths.resolvedURL(for: attachment.localFilePath))
     }
 
     private func openMarkupForExisting(_ attachment: Attachment) {
-        guard let image = UIImage(contentsOfFile: attachment.localFilePath) else {
+        let url = AttachmentPaths.resolvedURL(for: attachment.localFilePath)
+        guard let image = UIImage(contentsOfFile: url.path) else {
             errorMessage = "Obli could not open that photo to edit."
             return
         }

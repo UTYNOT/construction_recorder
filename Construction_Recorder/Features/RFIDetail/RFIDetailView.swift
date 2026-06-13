@@ -155,14 +155,14 @@ struct RFIDetailView: View {
                         }
                     }
 
-                    if !syncJobs.isEmpty {
+                    if !visibleSyncJobs.isEmpty {
                         ObliCard {
                             VStack(alignment: .leading, spacing: ObliSpacing.md) {
                                 Text("Sync history")
                                     .font(ObliTypography.mono(11, weight: .semibold))
                                     .foregroundStyle(ObliColors.slate600)
 
-                                ForEach(syncJobs) { job in
+                                ForEach(visibleSyncJobs) { job in
                                     SyncJobRow(job: job)
                                 }
                             }
@@ -269,6 +269,18 @@ struct RFIDetailView: View {
             true
         default:
             false
+        }
+    }
+
+    /// Collapse routine status polls — keep every create/update/upload/note plus
+    /// only the newest status fetch — so the trail reads as milestones, not spam.
+    private var visibleSyncJobs: [SyncJob] {
+        var keptFetch = false
+        return syncJobs.filter { job in
+            guard job.operation == .fetchStatus else { return true }
+            if keptFetch { return false }
+            keptFetch = true
+            return true
         }
     }
 
@@ -502,16 +514,15 @@ private struct TimelineView: View {
     }
 
     private var syncDetail: String {
-        guard let latestSyncJob else {
-            return rfi.idempotencyKey
-        }
-
-        if let lastError = latestSyncJob.lastError, !lastError.isEmpty {
+        // Surface a failure if there is one; otherwise the Procore number once
+        // submitted. Retry counts are internal noise — don't show them.
+        if latestSyncJob?.state == .failed, let lastError = latestSyncJob?.lastError, !lastError.isEmpty {
             return lastError
         }
-
-        let retry = latestSyncJob.retryCount == 0 ? "no retries" : "\(latestSyncJob.retryCount) retry\(latestSyncJob.retryCount == 1 ? "" : "ies")"
-        return "\(latestSyncJob.payloadSummary) · \(retry)"
+        if let number = rfi.procoreNumber {
+            return "Procore \(number)"
+        }
+        return latestSyncJob?.payloadSummary ?? rfi.idempotencyKey
     }
 
     private var syncIsDone: Bool {
@@ -572,8 +583,12 @@ private struct SyncJobRow: View {
     }
 
     private var metaLine: String {
-        let retries = job.retryCount == 0 ? "no retries" : "\(job.retryCount) retr\(job.retryCount == 1 ? "y" : "ies")"
-        return "\(job.operation.rawValue) · \(retries)"
+        // Retry counts only matter when something actually struggled.
+        if job.state == .failed || job.state == .conflict || job.retryCount > 1 {
+            let retries = "\(job.retryCount) retr\(job.retryCount == 1 ? "y" : "ies")"
+            return "\(job.operation.rawValue) · \(retries)"
+        }
+        return job.operation.rawValue
     }
 
     var body: some View {

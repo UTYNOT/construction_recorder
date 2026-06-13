@@ -33,6 +33,14 @@ agent could reasonably get wrong.**
 - **Decision:** Picking a jobsite photo opens `PhotoMarkupView` (PencilKit `PKCanvasView`, finger-friendly `drawingPolicy = .anyInput`, red pen default for circling) before it's attached; tapping an existing attachment re-opens markup. Save flattens the drawing onto the original-resolution image and persists a **new** file — new photo → `.addPhoto`, existing → `.replacePhoto(id, url)` (re-points the attachment, clears `thumbnailPath`/Procore upload state, deletes the old file). Cancel on a fresh pick still attaches the unmarked photo.
 - **Why:** "Circle the area in question" makes an RFI far clearer than words. Persisting a new file (vs overwriting in place) changes `AttachmentThumbnail`'s `.task` id so the thumbnail refreshes. Markup runs in `VoiceNoteEditView`; model mutation stays in `AppRootView` via actions.
 
+### Attachment paths are re-anchored by filename (survive reinstall)
+- **Decision:** All attachment reads (thumbnail, preview, markup, upload) go through `AttachmentPaths.resolvedURL` — if the stored absolute path is gone, it re-anchors by filename under the current `Application Support/Attachments/`. Editing a *submitted* RFI now also queues uploads for new/changed photos (`uploadPendingAttachments`), not just the create path.
+- **Why:** the app-container UUID changes on reinstall/sim-reset, so stored absolute paths broke (`fileExists == false`) → placeholder thumbnails *and* failed Procore uploads (the uploader couldn't read bytes). Review-added photos weren't reaching Procore on edit.
+
+### Sync history shows milestones, not poll spam
+- **Decision:** The detail timeline/Sync history collapses repeated `fetchStatus` polls to the newest, shows the Procore number once submitted, and hides retry counts unless something failed or retried >1.
+- **Why:** routine status polls piled up as near-identical "Fetch status · 1 retry" rows, making the trail read as clutter.
+
 ### Attachments render from disk + are anchored to the voice note
 - **Decision:** `AttachmentThumbnail` (DesignSystem) loads the real image from `Attachment.localFilePath` via ImageIO (downsampled, off-main); it replaced the static `Image(systemName:"photo")` placeholder in the review/edit/detail rows. `RFI.attachments`/`VoiceNote.attachments` now declare `@Relationship(inverse:)` (keypaths `\Attachment.rfi` / `\Attachment.voiceNote`); `RFIDraftFactory` sets `rfi.attachments = voiceNote.attachments`.
 - **Why:** Photos never displayed (no screen ever read the file) and the RFI side of the relationship wasn't reliably populated, so the Edit-RFI screen showed no evidence. Anchoring to the voice note means deleting/replacing a draft RFI (nullify rule, not cascade) never loses the photo.

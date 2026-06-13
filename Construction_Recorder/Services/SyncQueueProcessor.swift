@@ -428,7 +428,7 @@ struct SyncQueueProcessor {
             projectID: projectID,
             rfiID: rfiID,
             attachmentLocalID: attachment.localID,
-            fileURL: URL(fileURLWithPath: attachment.localFilePath),
+            fileURL: AttachmentPaths.resolvedURL(for: attachment.localFilePath),
             mimeType: attachment.mimeType,
             idempotencyKey: "\(rfi.idempotencyKey)-attachment-\(attachment.localID.uuidString)"
         )

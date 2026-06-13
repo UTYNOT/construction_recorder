@@ -191,6 +191,25 @@ final class RFIWorkflowCoordinator {
         return job
     }
 
+    /// Queues + drains uploads for any RFI photos not yet on Procore. Used by the
+    /// edit path (the create path inlines its own queueing).
+    private func uploadPendingAttachments(for rfi: RFI) async {
+        for attachment in rfi.attachments where attachment.uploadState != .uploaded {
+            let key = "\(rfi.idempotencyKey)-attachment-\(attachment.localID.uuidString)"
+            if allSyncJobs().contains(where: { $0.idempotencyKey == key && $0.state == .succeeded }) { continue }
+            attachment.uploadState = .readyToUpload
+            let job = SyncJob(
+                operation: .uploadAttachment,
+                entityLocalID: attachment.localID,
+                idempotencyKey: key,
+                payloadSummary: "Upload \(URL(fileURLWithPath: attachment.localFilePath).lastPathComponent)"
+            )
+            modelContext.insert(job)
+            _ = saveContext("queue attachment upload")
+            await syncQueueProcessor.syncAttachmentJob(job, rfis: allRFIs(), isNetworkReachable: isNetworkReachable)
+        }
+    }
+
     private func queueRFINoteSync(for rfi: RFI) {
         guard !rfi.loggedNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         guard !syncJobs(for: rfi).contains(where: { $0.operation == .logRFINote && ($0.state == .queued || $0.state == .running) }) else { return }
@@ -712,6 +731,11 @@ final class RFIWorkflowCoordinator {
                     modelContext.insert(updateJob)
                     _ = saveContext("queue RFI update")
                     await syncQueueProcessor.syncUpdateRFIJob(updateJob, rfis: allRFIs(), isNetworkReachable: isNetworkReachable)
+                    // Photos added/changed during edit also need to reach Procore —
+                    // the create path queues these, but edits didn't until now.
+                    if rfi.procoreID != nil || rfi.procoreNumber != nil {
+                        await uploadPendingAttachments(for: rfi)
+                    }
                     let refreshJob = statusJob(for: rfi)
                     await syncQueueProcessor.syncRFIStatusJob(refreshJob, rfis: allRFIs(), isNetworkReachable: isNetworkReachable)
                 }

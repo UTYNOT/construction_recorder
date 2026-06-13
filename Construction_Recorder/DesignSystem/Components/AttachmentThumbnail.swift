@@ -38,7 +38,8 @@ struct AttachmentThumbnail: View {
             .clipShape(RoundedRectangle(cornerRadius: ObliSpacing.controlRadius))
             .task(id: thumbnailPath ?? localFilePath) {
                 guard !isPDF, image == nil, !didFail else { return }
-                let path = thumbnailPath ?? localFilePath
+                // Re-anchor by filename if the absolute path went stale (reinstall).
+                let path = AttachmentPaths.resolvedURL(for: thumbnailPath ?? localFilePath).path
                 let maxPixel = max(size * 3, 144) // retina-friendly
                 if let loaded = await Self.loadDownsampled(path: path, maxPixel: maxPixel) {
                     image = loaded
