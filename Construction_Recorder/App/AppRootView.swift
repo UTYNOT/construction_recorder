@@ -104,11 +104,13 @@ struct AppRootView: View {
                         handlePreviewAction(action, rfi: rfi)
                     }
                 case .detail(let rfi):
-                    RFIDetailView(rfi: rfi, syncJobs: syncJobs(for: rfi)) { action in
-                        handleDetailAction(action, rfi: rfi)
-                    } onBack: {
-                        router.back()
-                    }
+                    RFIDetailView(
+                        rfi: rfi,
+                        syncJobs: syncJobs(for: rfi),
+                        onAction: { action in handleDetailAction(action, rfi: rfi) },
+                        onBack: { router.back() },
+                        onOpenAttachment: { attachment in await downloadResponseAttachment(attachment, for: rfi) }
+                    )
                 case .logNote(let rfi):
                     LogRFINoteView(rfi: rfi, isPostSubmit: cameFromDetailForNote) { noteText in
                         rfi.aiContextAccepted = false
@@ -653,6 +655,18 @@ struct AppRootView: View {
             voiceNote.attachments.append(attachment)
             voiceNote.updatedAt = Date()
             saveContext("attach photo")
+        case .replacePhoto(let attachmentID, let localURL):
+            guard let attachment = voiceNote.attachments.first(where: { $0.localID == attachmentID }) else { return }
+            let oldPath = attachment.localFilePath
+            attachment.localFilePath = localURL.path
+            attachment.thumbnailPath = nil
+            // The image changed, so any prior Procore upload is stale.
+            attachment.uploadState = .local
+            attachment.procoreAttachmentID = nil
+            voiceNote.updatedAt = Date()
+            if saveContext("replace photo with markup"), oldPath != localURL.path {
+                try? FileManager.default.removeItem(atPath: oldPath)
+            }
         case .continueToReview:
             guard let project = voiceNote.project else { return }
             voiceNoteMessage = nil
@@ -907,6 +921,25 @@ struct AppRootView: View {
                 saveContext("record sync failure")
             }
         }
+    }
+
+    /// Fetches an office response attachment to a local file (via the backend
+    /// proxy) for QuickLook. Returns nil if Procore IDs are missing or the
+    /// download fails — the detail view surfaces a recoverable error.
+    private func downloadResponseAttachment(_ attachment: RFIResponseAttachment, for rfi: RFI) async -> URL? {
+        guard let project = rfi.project,
+              let companyID = project.procoreCompanyID,
+              let projectID = project.procoreProjectID,
+              let rfiID = rfi.procoreID else {
+            return nil
+        }
+        return try? await environment.procoreAPIClient.downloadRFIAttachment(
+            companyID: companyID,
+            projectID: projectID,
+            rfiID: rfiID,
+            attachmentID: attachment.id,
+            filename: attachment.filename
+        )
     }
 
     private func handleDetailAction(_ action: RFIDetailView.Action, rfi: RFI) {

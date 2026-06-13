@@ -24,7 +24,9 @@ struct BackendAuthServiceTests {
         let service = makeService(tokenStore: tokenStore) { request in
             #expect(request.url?.path == "/api/procore/oauth/complete")
             #expect(request.httpMethod == "POST")
-            let body = String(data: request.httpBodyStreamData, encoding: .utf8)
+            // JSONEncoder escapes forward slashes as "\/", so normalize before matching.
+            let body = String(data: request.httpBodyStreamData, encoding: .utf8)?
+                .replacingOccurrences(of: "\\/", with: "/")
             #expect(body?.contains("obli://auth/procore/callback") == true)
 
             return jsonResponse("""

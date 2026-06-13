@@ -143,6 +143,36 @@ struct BackendAPIService: ProcoreAPIClient, SpeechTranscriptionService, RFIExtra
         return response.domainValue
     }
 
+    func downloadRFIAttachment(companyID: String, projectID: String, rfiID: String, attachmentID: String, filename: String) async throws -> URL {
+        var components = URLComponents(url: url(for: "/api/procore/rfis/\(rfiID)/attachments/\(attachmentID)"), resolvingAgainstBaseURL: false)
+        components?.queryItems = [
+            URLQueryItem(name: "company_id", value: companyID),
+            URLQueryItem(name: "project_id", value: projectID),
+        ]
+        guard let url = components?.url else {
+            throw BackendAPIError.invalidURL
+        }
+
+        let request = try await authenticated(URLRequest(url: url))
+        let (data, response) = try await urlSession.data(for: request)
+        guard let httpResponse = response as? HTTPURLResponse else {
+            throw BackendAPIError.invalidResponse
+        }
+        guard (200..<300).contains(httpResponse.statusCode) else {
+            let body = String(data: data, encoding: .utf8) ?? ""
+            throw BackendAPIError.httpStatus(httpResponse.statusCode, body)
+        }
+
+        // Write to a per-attachment temp file so QuickLook gets a stable, named URL.
+        let safeName = filename.isEmpty ? "attachment" : filename
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("rfi-attachments/\(attachmentID)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let fileURL = dir.appendingPathComponent(safeName)
+        try data.write(to: fileURL, options: [.atomic])
+        return fileURL
+    }
+
     func logRFINote(_ request: ProcoreRFINoteRequest) async throws {
         var components = URLComponents(url: url(for: "/api/procore/rfis/\(request.rfiID)"), resolvingAgainstBaseURL: false)
         components?.queryItems = [
@@ -618,12 +648,29 @@ private struct BackendThreadEntry: Decodable {
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: AnyCodingKey.self)
+        let attachments = (try? container.decodeIfPresent([BackendResponseAttachment].self, forKey: AnyCodingKey(stringValue: "attachments")))
+            .flatMap { $0 }?.map(\.domainValue) ?? []
         domainValue = RFIThreadEntry(
             id: container.string(for: "id") ?? UUID().uuidString,
             author: container.string(for: "author") ?? "",
             body: container.string(for: "body") ?? "",
             createdAt: container.date(for: "createdAt") ?? container.date(for: "created_at"),
-            isQuestion: container.bool(for: "isQuestion") ?? container.bool(for: "is_question") ?? false
+            isQuestion: container.bool(for: "isQuestion") ?? container.bool(for: "is_question") ?? false,
+            attachments: attachments
+        )
+    }
+}
+
+private struct BackendResponseAttachment: Decodable {
+    let domainValue: RFIResponseAttachment
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: AnyCodingKey.self)
+        let filename = container.string(for: "filename") ?? container.string(for: "name") ?? "attachment"
+        domainValue = RFIResponseAttachment(
+            id: container.string(for: "id") ?? "",
+            filename: filename,
+            contentType: container.string(for: "contentType") ?? container.string(for: "content_type") ?? ""
         )
     }
 }

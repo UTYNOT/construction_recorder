@@ -482,16 +482,14 @@ private struct AttachmentEvidenceCard: View {
 
                 ForEach(attachments) { attachment in
                     HStack(spacing: ObliSpacing.md) {
-                        RoundedRectangle(cornerRadius: ObliSpacing.controlRadius)
-                            .fill(ObliColors.slate100)
-                            .frame(width: 48, height: 48)
-                            .overlay {
-                                Image(systemName: "photo")
-                                    .foregroundStyle(ObliColors.slate400)
-                            }
+                        AttachmentThumbnail(
+                            localFilePath: attachment.localFilePath,
+                            thumbnailPath: attachment.thumbnailPath,
+                            mimeType: attachment.mimeType
+                        )
 
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(URL(fileURLWithPath: attachment.localFilePath).lastPathComponent)
+                            Text("Jobsite photo")
                                 .font(ObliTypography.body(13, weight: .medium))
                                 .foregroundStyle(ObliColors.slate800)
                                 .lineLimit(1)

@@ -11,7 +11,10 @@ Use this skill when coding the native Obli app or its backend integration withou
 
 The app + a local FastAPI backend are implemented and working against the Procore
 **sandbox** (connect → record → transcribe → content-gate → review → submit → live
-status / thread / post-submit edit). It is **not** a starter project. Onboard by reading, in order:
+status / thread / post-submit edit). Jobsite photos render as real thumbnails and can
+be **marked up** (PencilKit — circle the area) before attaching; office **response
+attachments** (PDFs/screenshots) are viewable in-app via a backend download proxy +
+QuickLook. It is **not** a starter project. Onboard by reading, in order:
 
 1. `docs/app-architecture.md` — runtime modes, the record→gate→review→submit flow, the
    append/segment model, the `AppRouter` history stack, the backend→`obli://` login bridge.

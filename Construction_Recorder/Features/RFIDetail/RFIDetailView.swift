@@ -15,8 +15,14 @@ struct RFIDetailView: View {
     var syncJobs: [SyncJob] = []
     var onAction: (Action) -> Void
     var onBack: () -> Void
+    /// Downloads a response attachment to a local file (via the backend proxy),
+    /// or returns nil if it couldn't be fetched. Supplied by the app root.
+    var onOpenAttachment: (RFIResponseAttachment) async -> URL? = { _ in nil }
 
     @State private var commentText = ""
+    @State private var previewItem: PreviewItem?
+    @State private var loadingAttachmentID: String?
+    @State private var attachmentError: String?
 
     /// The RFI exists in Procore, so post-submit actions (edit, comment, refresh)
     /// are available regardless of open/closed status.
@@ -87,16 +93,18 @@ struct RFIDetailView: View {
                         }
                     }
 
-                    ObliCard {
-                        VStack(alignment: .leading, spacing: ObliSpacing.md) {
-                            Text("Project context")
-                                .font(ObliTypography.mono(11, weight: .semibold))
-                                .foregroundStyle(ObliColors.slate600)
+                    if hasProjectContext {
+                        ObliCard {
+                            VStack(alignment: .leading, spacing: ObliSpacing.md) {
+                                Text("Project context")
+                                    .font(ObliTypography.mono(11, weight: .semibold))
+                                    .foregroundStyle(ObliColors.slate600)
 
-                            InfoRow(label: "Location", value: rfi.location)
-                            InfoRow(label: "Spec section", value: rfi.specification)
-                            InfoRow(label: "Drawing", value: rfi.drawing)
-                            InfoRow(label: "Ball in court", value: rfi.ballInCourt)
+                                if !rfi.location.isEmpty { InfoRow(label: "Location", value: rfi.location, icon: "mappin.and.ellipse") }
+                                if !rfi.specification.isEmpty { InfoRow(label: "Spec section", value: rfi.specification, icon: "doc.text") }
+                                if !rfi.drawing.isEmpty { InfoRow(label: "Drawing", value: rfi.drawing, icon: "ruler") }
+                                if !rfi.ballInCourt.isEmpty { InfoRow(label: "Ball in court", value: rfi.ballInCourt, icon: "person.fill") }
+                            }
                         }
                     }
 
@@ -115,7 +123,12 @@ struct RFIDetailView: View {
                     }
 
                     if isInProcore {
-                        ConversationCard(rfi: rfi, commentText: $commentText) { text in
+                        ConversationCard(
+                            rfi: rfi,
+                            commentText: $commentText,
+                            loadingAttachmentID: loadingAttachmentID,
+                            onTapAttachment: openAttachment
+                        ) { text in
                             onAction(.addComment(text))
                             commentText = ""
                         }
@@ -203,6 +216,33 @@ struct RFIDetailView: View {
             }
         }
         .navigationBarBackButtonHidden(true)
+        .sheet(item: $previewItem) { item in
+            QuickLookPreview(url: item.url)
+                .ignoresSafeArea()
+        }
+        .alert("Couldn't open attachment", isPresented: attachmentErrorBinding) {
+            Button("OK", role: .cancel) { attachmentError = nil }
+        } message: {
+            Text(attachmentError ?? "Obli couldn't download that file from Procore.")
+        }
+    }
+
+    private func openAttachment(_ attachment: RFIResponseAttachment) {
+        guard loadingAttachmentID == nil else { return }
+        loadingAttachmentID = attachment.id
+        Task {
+            let url = await onOpenAttachment(attachment)
+            loadingAttachmentID = nil
+            if let url {
+                previewItem = PreviewItem(id: attachment.id, url: url)
+            } else {
+                attachmentError = "Obli couldn't download \(attachment.filename)."
+            }
+        }
+    }
+
+    private var attachmentErrorBinding: Binding<Bool> {
+        Binding { attachmentError != nil } set: { if !$0 { attachmentError = nil } }
     }
 
     private var primaryActionTitle: String {
@@ -236,6 +276,10 @@ struct RFIDetailView: View {
         }
     }
 
+    private var hasProjectContext: Bool {
+        !rfi.location.isEmpty || !rfi.specification.isEmpty || !rfi.drawing.isEmpty || !rfi.ballInCourt.isEmpty
+    }
+
     private var shouldShowContextCard: Bool {
         !rfi.aiContextSummary.isEmpty || !rfi.loggedNote.isEmpty
     }
@@ -266,6 +310,8 @@ struct RFIDetailView: View {
 private struct ConversationCard: View {
     var rfi: RFI
     @Binding var commentText: String
+    var loadingAttachmentID: String?
+    var onTapAttachment: (RFIResponseAttachment) -> Void
     var onSend: (String) -> Void
 
     private var trimmed: String {
@@ -294,7 +340,10 @@ private struct ConversationCard: View {
                             author: entry.author.isEmpty ? (entry.isQuestion ? "Question" : "Procore") : entry.author,
                             text: entry.body,
                             isQuestion: entry.isQuestion,
-                            date: entry.createdAt
+                            date: entry.createdAt,
+                            attachments: entry.attachments,
+                            loadingAttachmentID: loadingAttachmentID,
+                            onTapAttachment: onTapAttachment
                         )
                     }
                 }
@@ -331,6 +380,9 @@ private struct ThreadBubble: View {
     var text: String
     var isQuestion: Bool
     var date: Date?
+    var attachments: [RFIResponseAttachment] = []
+    var loadingAttachmentID: String? = nil
+    var onTapAttachment: (RFIResponseAttachment) -> Void = { _ in }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -345,15 +397,68 @@ private struct ThreadBubble: View {
                         .foregroundStyle(ObliColors.slate400)
                 }
             }
-            Text(text)
-                .font(ObliTypography.body(14))
-                .foregroundStyle(ObliColors.slate800)
-                .lineSpacing(3)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            if !text.isEmpty {
+                Text(text)
+                    .font(ObliTypography.body(14))
+                    .foregroundStyle(ObliColors.slate800)
+                    .lineSpacing(3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            ForEach(attachments) { attachment in
+                AttachmentChip(
+                    attachment: attachment,
+                    isLoading: loadingAttachmentID == attachment.id,
+                    action: { onTapAttachment(attachment) }
+                )
+            }
         }
         .padding(ObliSpacing.md)
         .background(isQuestion ? ObliColors.amberLight : ObliColors.slate100)
         .clipShape(RoundedRectangle(cornerRadius: ObliSpacing.controlRadius))
+    }
+}
+
+/// A tappable file the office sent back — opens in QuickLook when fetched.
+private struct AttachmentChip: View {
+    var attachment: RFIResponseAttachment
+    var isLoading: Bool
+    var action: () -> Void
+
+    private var icon: String {
+        if attachment.isPDF { return "doc.richtext" }
+        if attachment.isImage { return "photo" }
+        return "paperclip"
+    }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: ObliSpacing.sm) {
+                if isLoading {
+                    ProgressView().controlSize(.small).tint(ObliColors.blueprintBlue)
+                } else {
+                    Image(systemName: icon)
+                        .foregroundStyle(ObliColors.blueprintBlue)
+                }
+                Text(attachment.filename)
+                    .font(ObliTypography.body(13, weight: .medium))
+                    .foregroundStyle(ObliColors.slate800)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                Image(systemName: "eye")
+                    .font(.system(size: 13))
+                    .foregroundStyle(ObliColors.slate400)
+            }
+            .padding(.horizontal, ObliSpacing.md)
+            .frame(minHeight: ObliSpacing.tapTarget)
+            .background(ObliColors.surface)
+            .overlay(
+                RoundedRectangle(cornerRadius: ObliSpacing.controlRadius)
+                    .stroke(ObliColors.slate200, lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: ObliSpacing.controlRadius))
+        }
+        .buttonStyle(.plain)
+        .disabled(isLoading)
     }
 }
 
@@ -371,16 +476,14 @@ private struct AttachmentStatusRow: View {
 
     var body: some View {
         HStack(spacing: ObliSpacing.md) {
-            RoundedRectangle(cornerRadius: ObliSpacing.controlRadius)
-                .fill(ObliColors.slate100)
-                .frame(width: 48, height: 48)
-                .overlay {
-                    Image(systemName: "photo")
-                        .foregroundStyle(ObliColors.slate400)
-                }
+            AttachmentThumbnail(
+                localFilePath: attachment.localFilePath,
+                thumbnailPath: attachment.thumbnailPath,
+                mimeType: attachment.mimeType
+            )
 
             VStack(alignment: .leading, spacing: 5) {
-                Text(URL(fileURLWithPath: attachment.localFilePath).lastPathComponent)
+                Text("Jobsite photo")
                     .font(ObliTypography.body(13, weight: .medium))
                     .foregroundStyle(ObliColors.slate800)
                     .lineLimit(1)
@@ -547,12 +650,19 @@ private struct SyncJobRow: View {
 private struct InfoRow: View {
     var label: String
     var value: String
+    var icon: String? = nil
 
     var body: some View {
-        HStack(alignment: .top) {
-            Text(label)
-                .font(ObliTypography.body(13))
-                .foregroundStyle(ObliColors.slate600)
+        HStack(alignment: .top, spacing: ObliSpacing.sm) {
+            Label {
+                Text(label)
+                    .font(ObliTypography.body(13))
+                    .foregroundStyle(ObliColors.slate600)
+            } icon: {
+                if let icon {
+                    Image(systemName: icon).foregroundStyle(ObliColors.slate400)
+                }
+            }
             Spacer()
             Text(value.isEmpty ? "Not set" : value)
                 .font(ObliTypography.mono(12, weight: .medium))

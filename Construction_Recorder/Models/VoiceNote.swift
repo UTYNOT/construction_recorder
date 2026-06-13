@@ -18,6 +18,7 @@ final class VoiceNote: Identifiable {
 
     var segments: [VoiceSegment]
 
+    @Relationship(inverse: \Attachment.voiceNote)
     var attachments: [Attachment]
 
     var id: UUID { localID }

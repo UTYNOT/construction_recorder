@@ -389,6 +389,10 @@ private actor RecordingProcoreAPIClient: ProcoreAPIClient {
         rfiNoteRequests.append(request)
     }
 
+    func downloadRFIAttachment(companyID: String, projectID: String, rfiID: String, attachmentID: String, filename: String) async throws -> URL {
+        URL(fileURLWithPath: "/tmp/\(attachmentID)")
+    }
+
     func submittedRequests() -> [RFISubmitRequest] {
         requests
     }

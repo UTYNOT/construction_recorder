@@ -85,11 +85,26 @@ struct FakeProcoreAPIClient: ProcoreAPIClient {
             ballInCourt: "Sam Carter",
             responseText: "Proceed by adjusting the rebar around the embed plate per S-204 Rev 3. Notify the structural engineer before the pour if field dimensions differ.",
             responseAuthor: "Elena Voss · Structural engineer",
-            respondedAt: Date()
+            respondedAt: Date(),
+            thread: [
+                RFIThreadEntry(id: "q1", author: "You", body: "Confirm rebar at embed plate.", createdAt: Date(), isQuestion: true),
+                RFIThreadEntry(
+                    id: "a1", author: "Elena Voss", body: "See marked-up detail.", createdAt: Date(), isQuestion: false,
+                    attachments: [RFIResponseAttachment(id: "att1", filename: "S-204 Rev 3.pdf", contentType: "application/pdf")]
+                ),
+            ]
         )
     }
 
     func logRFINote(_ request: ProcoreRFINoteRequest) async throws {}
+
+    func downloadRFIAttachment(companyID: String, projectID: String, rfiID: String, attachmentID: String, filename: String) async throws -> URL {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("fake-attachments", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let fileURL = dir.appendingPathComponent(filename.isEmpty ? "attachment.txt" : filename)
+        try Data("Fake attachment preview".utf8).write(to: fileURL, options: [.atomic])
+        return fileURL
+    }
 }
 
 struct DisabledProcoreAPIClient: ProcoreAPIClient {
@@ -122,6 +137,10 @@ struct DisabledProcoreAPIClient: ProcoreAPIClient {
     }
 
     func logRFINote(_ request: ProcoreRFINoteRequest) async throws {
+        throw DisabledProcoreAPIError.disabled
+    }
+
+    func downloadRFIAttachment(companyID: String, projectID: String, rfiID: String, attachmentID: String, filename: String) async throws -> URL {
         throw DisabledProcoreAPIError.disabled
     }
 }

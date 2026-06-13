@@ -45,23 +45,41 @@ struct RFICardView: View {
                     .foregroundStyle(ObliColors.slate950)
                     .lineLimit(2)
 
-                HStack(spacing: ObliSpacing.sm) {
-                    ObliTag(title: rfi.location.isEmpty ? "No location" : rfi.location, systemImage: "mappin.and.ellipse")
-                    ObliTag(title: rfi.specification.isEmpty ? "No spec" : rfi.specification, systemImage: "doc.text")
+                // Only surface details that exist — empty "No location / No spec"
+                // chips were noise the field user scans past.
+                if !rfi.location.isEmpty || !rfi.specification.isEmpty {
+                    HStack(spacing: ObliSpacing.sm) {
+                        if !rfi.location.isEmpty {
+                            ObliTag(title: rfi.location, systemImage: "mappin.and.ellipse")
+                        }
+                        if !rfi.specification.isEmpty {
+                            ObliTag(title: rfi.specification, systemImage: "doc.text")
+                        }
+                    }
                 }
 
                 if !rfi.ballInCourt.isEmpty {
-                    HStack {
-                        Text("Ball in court")
-                            .font(ObliTypography.body(12))
-                            .foregroundStyle(ObliColors.slate600)
-                        Spacer()
-                        Text(rfi.ballInCourt)
-                            .font(ObliTypography.body(13, weight: .semibold))
-                            .foregroundStyle(ObliColors.slate800)
-                    }
+                    Label(rfi.ballInCourt, systemImage: "person.fill")
+                        .font(ObliTypography.body(13, weight: .medium))
+                        .foregroundStyle(ObliColors.slate600)
+                        .lineLimit(1)
+                }
+
+                // Let the field user see at a glance that the office replied and
+                // whether they sent files back — no need to open the RFI.
+                if responseAttachmentCount > 0 {
+                    Label(
+                        "\(responseAttachmentCount) file\(responseAttachmentCount == 1 ? "" : "s") from the office",
+                        systemImage: "paperclip"
+                    )
+                    .font(ObliTypography.body(12, weight: .medium))
+                    .foregroundStyle(ObliColors.blueprintBlue)
                 }
             }
         }
+    }
+
+    private var responseAttachmentCount: Int {
+        rfi.thread.filter { !$0.isQuestion }.reduce(0) { $0 + $1.attachments.count }
     }
 }

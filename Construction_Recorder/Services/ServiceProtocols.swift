@@ -248,6 +248,9 @@ protocol ProcoreAPIClient: Sendable {
     func uploadAttachment(_ request: ProcoreAttachmentUploadRequest) async throws -> ProcoreAttachmentUploadResult
     func fetchRFIStatus(companyID: String, projectID: String, rfiID: String) async throws -> ProcoreRFIStatusResult
     func logRFINote(_ request: ProcoreRFINoteRequest) async throws
+    /// Downloads a thread attachment (office PDF/screenshot) via the backend proxy
+    /// to a local temp file, returning its URL for QuickLook / inline display.
+    func downloadRFIAttachment(companyID: String, projectID: String, rfiID: String, attachmentID: String, filename: String) async throws -> URL
 }
 
 protocol SyncService: Sendable {

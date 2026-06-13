@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import json
+import mimetypes
 import secrets
 from typing import Any
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 import httpx
-from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Request, Response, UploadFile
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
@@ -352,6 +353,56 @@ def _map_person(raw: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _guess_content_type(filename: str) -> str:
+    return mimetypes.guess_type(filename)[0] or "application/octet-stream"
+
+
+def _content_disposition(filename: str) -> str:
+    """HTTP headers are latin-1; Procore filenames can contain Unicode (e.g. a
+    narrow no-break space). Provide an ASCII-safe `filename=` plus an RFC 5987
+    `filename*` so the real name survives."""
+    ascii_name = filename.encode("ascii", "replace").decode("ascii").replace('"', "'")
+    quoted = quote(filename, safe="")
+    return f"inline; filename=\"{ascii_name}\"; filename*=UTF-8''{quoted}"
+
+
+def _entry_attachments(entry: dict[str, Any]) -> list[dict[str, Any]]:
+    """The viewable files on a question/answer — id + filename + type only."""
+    out: list[dict[str, Any]] = []
+    for att in entry.get("attachments") or []:
+        if not isinstance(att, dict):
+            continue
+        name = att.get("filename") or att.get("name") or "attachment"
+        out.append({
+            "id": str(att.get("id") or ""),
+            "filename": name,
+            "contentType": _guess_content_type(name),
+        })
+    return out
+
+
+def _find_attachment_url(rfi: dict[str, Any], attachment_id: str) -> tuple[str, str] | None:
+    """Locate a thread attachment's signed URL + filename by id, scanning the
+    RFI's own questions/answers (no arbitrary-URL proxying → no SSRF)."""
+    def _scan(entry: dict[str, Any]) -> tuple[str, str] | None:
+        for att in entry.get("attachments") or []:
+            if isinstance(att, dict) and str(att.get("id")) == str(attachment_id):
+                url = att.get("url")
+                if url:
+                    return url, (att.get("filename") or att.get("name") or "attachment")
+        return None
+
+    for question in rfi.get("questions") or []:
+        if not isinstance(question, dict):
+            continue
+        if hit := _scan(question):
+            return hit
+        for answer in question.get("answers") or []:
+            if isinstance(answer, dict) and (hit := _scan(answer)):
+                return hit
+    return None
+
+
 def _map_status(rfi: dict[str, Any]) -> dict[str, Any]:
     ball = rfi.get("ball_in_court")
     if isinstance(ball, list):
@@ -365,7 +416,10 @@ def _map_status(rfi: dict[str, Any]) -> dict[str, Any]:
         by = entry.get("created_by")
         return by.get("name", "") if isinstance(by, dict) else ""
 
-    # Full conversation: the original question(s) followed by each reply.
+    # Full conversation: the original question(s) followed by each reply. Each
+    # entry carries its attachments (the PDFs/screenshots the office sends back),
+    # but only id/filename/type — the signed URL stays server-side and is fetched
+    # through the download proxy so the Procore token never reaches the device.
     thread: list[dict[str, Any]] = []
     answers: list[dict[str, Any]] = []
     for question in rfi.get("questions") or []:
@@ -379,6 +433,7 @@ def _map_status(rfi: dict[str, Any]) -> dict[str, Any]:
                 "body": q_body,
                 "createdAt": question.get("created_at"),
                 "isQuestion": True,
+                "attachments": _entry_attachments(question),
             })
         for answer in question.get("answers") or []:
             if not isinstance(answer, dict):
@@ -390,6 +445,7 @@ def _map_status(rfi: dict[str, Any]) -> dict[str, Any]:
                 "body": answer.get("plain_text_body") or answer.get("body") or "",
                 "createdAt": answer.get("created_at"),
                 "isQuestion": False,
+                "attachments": _entry_attachments(answer),
             })
 
     response_text = response_author = responded_at = None
@@ -692,6 +748,35 @@ async def procore_rfi_status(rfi_id: str, company_id: str, project_id: str):
         return _map_status(rfi or {})
     except ProcoreError as error:
         raise HTTPException(status_code=error.status_code, detail=_procore_detail(error)) from error
+
+
+@app.get("/api/procore/rfis/{rfi_id}/attachments/{attachment_id}")
+async def procore_rfi_attachment_download(rfi_id: str, attachment_id: str, company_id: str, project_id: str):
+    """Streams a thread attachment (office PDF/screenshot) to the app. Fetches the
+    signed Procore URL server-side with the access token so the device never sees
+    the token; the attachment id is resolved within this RFI to avoid SSRF."""
+    try:
+        settings = await procore_client.get_valid_settings()
+        rfi = await procore_client.get_rfi(settings, company_id, project_id, rfi_id)
+    except ProcoreError as error:
+        raise HTTPException(status_code=error.status_code, detail=_procore_detail(error)) from error
+
+    match = _find_attachment_url(rfi or {}, attachment_id)
+    if match is None:
+        raise HTTPException(status_code=404, detail={"code": "attachment_not_found", "message": "No such attachment on this RFI."})
+    url, filename = match
+
+    async with httpx.AsyncClient(timeout=60, follow_redirects=True) as client:
+        resp = await client.get(url, headers={"Authorization": f"Bearer {settings.procore_access_token}"})
+    if resp.status_code >= 400:
+        raise HTTPException(status_code=502, detail={"code": "attachment_fetch_failed", "message": f"Procore returned HTTP {resp.status_code}."})
+
+    media_type = resp.headers.get("content-type") or _guess_content_type(filename)
+    return Response(
+        content=resp.content,
+        media_type=media_type,
+        headers={"Content-Disposition": _content_disposition(filename)},
+    )
 
 
 @app.post("/api/procore/rfis/{rfi_id}/attachments")

@@ -18,6 +18,7 @@ The **backend ↔ Procore sandbox** path is real and validated. The **iOS app �
 | Create RFI | `POST /api/procore/rfis` | ✅ validated (created RFIs 100711, 100712) |
 | RFI status | `GET /api/procore/rfis/{id}/status` | ✅ validated |
 | Log note | `PATCH /api/procore/rfis/{id}` (→ Procore reply) | ✅ validated |
+| View response attachment | `GET /api/procore/rfis/{id}/attachments/{aid}` (proxy) | ✅ validated (RFI #6: PDF + PNG) |
 | Attachment upload | `POST /api/procore/rfis/{id}/attachments` | ❌ NOT validated — 404 on sandbox |
 | In-app Procore login | app `Connect Procore` flow | ❌ NOT wired (redirect mismatch) |
 
@@ -99,6 +100,30 @@ require the **prostore upload flow** (request an upload URL / UUID, PUT the file
 then attach the response UUID — possibly on a reply). This needs sandbox research.
 `procore_client.upload_rfi_attachment` is flagged with a `NOTE` and should not be
 relied on until validated.
+
+## Response attachments — viewing them (validated live)
+
+Reading attachments the **office sends back** works (distinct from upload, still open).
+On a full RFI fetch (`GET /rest/v1.0/projects/{pid}/rfis/{id}`), each `questions[]`
+and `questions[].answers[]` may carry an `attachments` array:
+
+```jsonc
+{ "id": 12057599, "filename": "Screenshot ….png", "name": "…", "viewable": true,
+  "url": "https://sandbox.procore.com/fas/api/v5/files/…?companyId=…&projectId=…&sig=…" }
+```
+
+- The `url` is signed **but still requires the bearer token** — a no-auth GET returns
+  401; with `Authorization: Bearer <token>` it returns 200 + the bytes. So the token
+  must stay server-side.
+- `_map_status` now emits each thread entry's `attachments` as `{id, filename, contentType}`
+  (no URL). The app downloads via the proxy `GET /api/procore/rfis/{id}/attachments/{aid}`,
+  which re-fetches the RFI, finds the attachment by id (no arbitrary-URL proxy → no SSRF),
+  GETs the signed url with the token, and streams it back.
+- **Gotcha:** filenames can contain Unicode (e.g. U+202F narrow no-break space). HTTP
+  headers are latin-1, so `Content-Disposition` uses an ASCII `filename=` + RFC 5987
+  `filename*=UTF-8''…` (see `_content_disposition`). A raw f-string 500s.
+- Validated on sandbox RFI #6 (id 100753, project 330532, company 4284741): a PDF
+  (id 10816979) and a PNG (id 12057599) both download and open in QuickLook.
 
 ## App-side login gap
 

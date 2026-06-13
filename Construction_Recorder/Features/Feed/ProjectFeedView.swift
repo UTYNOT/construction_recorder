@@ -274,6 +274,11 @@ private struct VoiceNoteRow: View {
             VStack(alignment: .leading, spacing: ObliSpacing.sm) {
                 HStack(spacing: ObliSpacing.sm) {
                     ObliBadge(title: badge.title, tone: badge.tone)
+                    if !note.attachments.isEmpty {
+                        Label("\(note.attachments.count)", systemImage: "paperclip")
+                            .font(ObliTypography.mono(11, weight: .semibold))
+                            .foregroundStyle(ObliColors.slate600)
+                    }
                     Spacer()
                     Text(durationText)
                         .font(ObliTypography.mono(12, weight: .semibold))

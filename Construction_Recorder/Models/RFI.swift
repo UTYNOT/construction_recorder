@@ -1,6 +1,19 @@
 import Foundation
 import SwiftData
 
+/// A file the office attached to a question or reply (PDF, screenshot, etc.).
+/// Carries id/filename/type only — the bytes are streamed on demand through the
+/// backend proxy (`/api/procore/rfis/{id}/attachments/{aid}`) so the Procore
+/// token never reaches the device.
+struct RFIResponseAttachment: Codable, Hashable, Identifiable, Sendable {
+    var id: String
+    var filename: String
+    var contentType: String
+
+    var isPDF: Bool { contentType.contains("pdf") || filename.lowercased().hasSuffix(".pdf") }
+    var isImage: Bool { contentType.hasPrefix("image/") }
+}
+
 /// One entry in an RFI's Procore conversation — the original question or a reply.
 struct RFIThreadEntry: Codable, Hashable, Identifiable, Sendable {
     var id: String
@@ -8,6 +21,27 @@ struct RFIThreadEntry: Codable, Hashable, Identifiable, Sendable {
     var body: String
     var createdAt: Date?
     var isQuestion: Bool
+    var attachments: [RFIResponseAttachment]
+
+    init(id: String, author: String, body: String, createdAt: Date?, isQuestion: Bool, attachments: [RFIResponseAttachment] = []) {
+        self.id = id
+        self.author = author
+        self.body = body
+        self.createdAt = createdAt
+        self.isQuestion = isQuestion
+        self.attachments = attachments
+    }
+
+    // Tolerant decode: threads persisted before attachments existed have no key.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        author = try c.decode(String.self, forKey: .author)
+        body = try c.decode(String.self, forKey: .body)
+        createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt)
+        isQuestion = try c.decode(Bool.self, forKey: .isQuestion)
+        attachments = try c.decodeIfPresent([RFIResponseAttachment].self, forKey: .attachments) ?? []
+    }
 }
 
 @Model
@@ -50,6 +84,10 @@ final class RFI: Identifiable {
 
     var fields: [RFIField]
 
+    // Explicit inverse so an attachment added to a voice note reliably shows up on
+    // the RFI derived from it (the same file is evidence on both). Without this,
+    // SwiftData left rfi.attachments empty on the Edit-RFI screen.
+    @Relationship(inverse: \Attachment.rfi)
     var attachments: [Attachment]
 
     var id: UUID { localID }

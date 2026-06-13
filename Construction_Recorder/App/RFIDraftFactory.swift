@@ -63,8 +63,7 @@ enum RFIDraftFactory {
             location: fieldValue("location", fallback: project.defaultLocation),
             costImpact: fieldValue("costImpact"),
             scheduleImpact: fieldValue("scheduleImpact"),
-            project: project,
-            attachments: voiceNote.attachments
+            project: project
         )
 
         var fields = extractedFields.map { field in
@@ -103,7 +102,11 @@ enum RFIDraftFactory {
         }
 
         rfi.fields = fields
-        voiceNote.attachments.forEach { $0.rfi = rfi }
+        // Attachments are anchored to the voice note; assigning them to the RFI
+        // (via the inverse relationship) makes the same files show as RFI evidence
+        // without detaching them from the note. They survive a draft replacement
+        // because the note keeps them even when the old draft RFI is deleted.
+        rfi.attachments = voiceNote.attachments
         return rfi
     }
 

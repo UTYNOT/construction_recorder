@@ -8,6 +8,24 @@ agent could reasonably get wrong.**
 
 ---
 
+### Photo markup before attaching (PencilKit)
+- **Decision:** Picking a jobsite photo opens `PhotoMarkupView` (PencilKit `PKCanvasView`, finger-friendly `drawingPolicy = .anyInput`, red pen default for circling) before it's attached; tapping an existing attachment re-opens markup. Save flattens the drawing onto the original-resolution image and persists a **new** file — new photo → `.addPhoto`, existing → `.replacePhoto(id, url)` (re-points the attachment, clears `thumbnailPath`/Procore upload state, deletes the old file). Cancel on a fresh pick still attaches the unmarked photo.
+- **Why:** "Circle the area in question" makes an RFI far clearer than words. Persisting a new file (vs overwriting in place) changes `AttachmentThumbnail`'s `.task` id so the thumbnail refreshes. Markup runs in `VoiceNoteEditView`; model mutation stays in `AppRootView` via actions.
+
+### Attachments render from disk + are anchored to the voice note
+- **Decision:** `AttachmentThumbnail` (DesignSystem) loads the real image from `Attachment.localFilePath` via ImageIO (downsampled, off-main); it replaced the static `Image(systemName:"photo")` placeholder in the review/edit/detail rows. `RFI.attachments`/`VoiceNote.attachments` now declare `@Relationship(inverse:)` (keypaths `\Attachment.rfi` / `\Attachment.voiceNote`); `RFIDraftFactory` sets `rfi.attachments = voiceNote.attachments`.
+- **Why:** Photos never displayed (no screen ever read the file) and the RFI side of the relationship wasn't reliably populated, so the Edit-RFI screen showed no evidence. Anchoring to the voice note means deleting/replacing a draft RFI (nullify rule, not cascade) never loses the photo.
+
+### View office response attachments via a backend proxy
+- **Decision:** Each `RFIThreadEntry` carries `[RFIResponseAttachment]` (id/filename/contentType only). The app downloads bytes through `GET /api/procore/rfis/{id}/attachments/{aid}` (backend fetches the signed Procore URL with the access token server-side) to a temp file, shown in QuickLook (`QuickLookPreview`) for PDFs and images alike.
+- **Why:** Procore answer/question `attachments[].url` is a signed URL that **requires the bearer token** (401 without) — so the token must stay server-side; the proxy resolves the attachment id within the RFI itself (no arbitrary-URL proxying → no SSRF). Validated live on sandbox RFI #6 (a PDF + a PNG). See findings doc.
+
+### Color semantics: green is reserved
+- **Decision:** Green (`fieldGreen` / `.green`) is only for the record mic and success/ready *status* (synced, responded, transcribed, online, Procore-ready). Neutral interactive controls (audio play button, attachment cards) use `blueprintBlue`/neutral slate. Empty "No location / No spec" chips are hidden rather than shown grey.
+- **Why:** Stray green on the play button and attachment accents made styling feel random and diluted the mic semantic; decluttering empty chips cut noise the field user scans past.
+
+---
+
 ### RFIs are a two-way Procore record, not fire-and-forget
 - **Decision:** After submit, the RFI Detail shows the full Procore conversation (`RFI.thread`, populated on status refresh from `questions[].answers[]`), supports adding a comment (posts a Procore reply), editing fields (PATCH), and reopening.
 - **Why:** Real RFIs involve back-and-forth with the office; a one-shot submit + single "response" field didn't match reality, and users were hard-stuck on review mistakes.

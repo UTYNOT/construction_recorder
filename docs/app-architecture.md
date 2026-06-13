@@ -68,6 +68,12 @@ Construction_Recorder/
 backend/obli_api/ FastAPI: main.py (routes), procore_client.py, config.py
 ```
 
+## Attachments (evidence + office responses)
+
+- **Jobsite photos** added on a voice note are anchored to it via `@Relationship(inverse:)` on both `VoiceNote.attachments` and `RFI.attachments` (`Attachment` keeps a `voiceNote` and an `rfi` ref). `RFIDraftFactory` sets `rfi.attachments = voiceNote.attachments`, so the same file is evidence on the RFI without leaving the note — and survives draft replacement (deleting the old draft nullifies, doesn't cascade). All rows render the real image via `DesignSystem/Components/AttachmentThumbnail` (ImageIO downsample).
+- **Markup:** picking a photo (or tapping an attachment) opens `PhotoMarkupView` (PencilKit) to circle/annotate; saving flattens onto the full-res image and persists a new file (`VoiceNoteEditView` → `.addPhoto` / `.replacePhoto`).
+- **Office responses** (PDF/screenshot replies) arrive on `RFIThreadEntry.attachments` from a status refresh. The bytes are fetched on demand through the backend proxy `GET /api/procore/rfis/{id}/attachments/{aid}` (token stays server-side) and shown in `QuickLookPreview`. RFI cards surface a "N files from the office" hint.
+
 ## Known gaps
 
 - **Attachment upload** to Procore is unvalidated (sandbox 404; needs the prostore flow) — see findings doc.

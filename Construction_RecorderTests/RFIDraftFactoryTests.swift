@@ -100,6 +100,27 @@ struct RFIDraftFactoryTests {
         #expect(rfi.location == "Grid C4")
     }
 
+    @Test func voiceNoteAttachmentsFlowOntoDerivedRFI() {
+        let project = makeProject()
+        let note = makeVoiceNote(project)
+        let photo = Attachment(
+            localFilePath: "/tmp/jobsite.jpg",
+            mimeType: "image/jpeg",
+            uploadState: .local,
+            projectName: project.name,
+            uploadedBy: "Sam Carter",
+            voiceNote: note
+        )
+        note.attachments = [photo]
+
+        let rfi = RFIDraftFactory.makeDraftRFI(from: note, project: project, extractedFields: [])
+
+        // The same file is evidence on the RFI without leaving the note.
+        #expect(rfi.attachments.map(\.localID) == [photo.localID])
+        #expect(note.attachments.map(\.localID) == [photo.localID])
+        #expect(photo.rfi?.localID == rfi.localID)
+    }
+
     @Test func directoryDefaultManagerAppliedWithProcoreSourceAndID() {
         let project = makeProject()
         let note = makeVoiceNote(project)

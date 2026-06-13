@@ -1,14 +1,30 @@
 import PhotosUI
 import SwiftUI
+import UIKit
 
 struct VoiceNoteEditView: View {
     enum Action {
         case cancel
         case addPhoto(URL)
+        case replacePhoto(UUID, URL)
         case retryTranscription
         case recordMore
         case transcriptEdited
         case continueToReview
+    }
+
+    /// What the markup sheet is editing — a freshly picked photo (not yet
+    /// attached) or an existing attachment the user tapped to re-mark.
+    private enum MarkupTarget: Identifiable {
+        case newPhoto(image: UIImage, originalData: Data)
+        case existing(attachment: Attachment, image: UIImage)
+
+        var id: String {
+            switch self {
+            case .newPhoto: "new-photo"
+            case .existing(let attachment, _): attachment.localID.uuidString
+            }
+        }
     }
 
     @Bindable var voiceNote: VoiceNote
@@ -22,6 +38,7 @@ struct VoiceNoteEditView: View {
     @State private var attachmentErrorMessage: String?
     @State private var playbackErrorMessage: String?
     @State private var isPlaying = false
+    @State private var markupTarget: MarkupTarget?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -89,10 +106,10 @@ struct VoiceNoteEditView: View {
                                 togglePlayback()
                             } label: {
                                 Circle()
-                                    .fill(isPlaying ? ObliColors.brickRed : ObliColors.fieldGreen)
+                                    .fill(ObliColors.blueprintBlue)
                                     .frame(width: 38, height: 38)
                                     .overlay(
-                                        Image(systemName: isPlaying ? "stop.fill" : "play.fill")
+                                        Image(systemName: isPlaying ? "pause.fill" : "play.fill")
                                             .foregroundStyle(.white)
                                     )
                             }
@@ -154,20 +171,32 @@ struct VoiceNoteEditView: View {
                             }
                         } else {
                             ForEach(voiceNote.attachments) { attachment in
-                                ObliCard(accent: ObliColors.fieldGreen) {
-                                    HStack {
-                                        Image(systemName: "photo")
-                                            .foregroundStyle(ObliColors.fieldGreen)
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text("Jobsite photo")
-                                                .font(ObliTypography.body(14, weight: .semibold))
-                                            Text(attachment.uploadState.rawValue)
-                                                .font(ObliTypography.mono(11))
-                                                .foregroundStyle(ObliColors.slate600)
+                                Button {
+                                    openMarkupForExisting(attachment)
+                                } label: {
+                                    ObliCard {
+                                        HStack(spacing: ObliSpacing.md) {
+                                            AttachmentThumbnail(
+                                                localFilePath: attachment.localFilePath,
+                                                thumbnailPath: attachment.thumbnailPath,
+                                                mimeType: attachment.mimeType
+                                            )
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text("Jobsite photo")
+                                                    .font(ObliTypography.body(14, weight: .semibold))
+                                                Text(attachment.uploadState.rawValue)
+                                                    .font(ObliTypography.mono(11))
+                                                    .foregroundStyle(ObliColors.slate600)
+                                            }
+                                            Spacer()
+                                            Label("Markup", systemImage: "pencil.tip.crop.circle")
+                                                .labelStyle(.iconOnly)
+                                                .font(.system(size: 20))
+                                                .foregroundStyle(ObliColors.blueprintBlue)
                                         }
-                                        Spacer()
                                     }
                                 }
+                                .buttonStyle(.plain)
                             }
                         }
                     }
@@ -270,6 +299,26 @@ struct VoiceNoteEditView: View {
         } message: {
             Text(playbackErrorMessage ?? "Obli could not play that recording.")
         }
+        .fullScreenCover(item: $markupTarget) { target in
+            switch target {
+            case .newPhoto(let image, let originalData):
+                PhotoMarkupView(image: image) { edited in
+                    markupTarget = nil
+                    Task { await attachImage(edited, fallbackData: originalData) }
+                } onCancel: {
+                    // Cancel still attaches the photo they picked, just unmarked.
+                    markupTarget = nil
+                    Task { await attachOriginalData(originalData) }
+                }
+            case .existing(let attachment, let image):
+                PhotoMarkupView(image: image) { edited in
+                    markupTarget = nil
+                    Task { await replaceImage(attachment, with: edited) }
+                } onCancel: {
+                    markupTarget = nil
+                }
+            }
+        }
     }
 
     private var durationText: String {
@@ -347,16 +396,65 @@ struct VoiceNoteEditView: View {
 
     private func persistSelectedPhoto() async {
         guard let selectedPhotoItem else { return }
+        defer { self.selectedPhotoItem = nil }
 
         do {
             guard let data = try await selectedPhotoItem.loadTransferable(type: Data.self) else {
                 attachmentErrorMessage = "The selected photo did not provide image data."
                 return
             }
-            guard let projectID = voiceNote.project?.localID else { return }
-            let localURL = try await attachmentStore.persistAttachmentData(data, suggestedExtension: "jpg", projectID: projectID)
-            onAction(.addPhoto(localURL))
-            self.selectedPhotoItem = nil
+            // Offer a quick markup pass (circle the area, etc.) before attaching.
+            if let image = UIImage(data: data) {
+                markupTarget = .newPhoto(image: image, originalData: data)
+            } else {
+                await attachOriginalData(data)
+            }
+        } catch {
+            attachmentErrorMessage = error.localizedDescription
+        }
+    }
+
+    private func openMarkupForExisting(_ attachment: Attachment) {
+        guard let image = UIImage(contentsOfFile: attachment.localFilePath) else {
+            attachmentErrorMessage = "Obli could not open that photo to edit."
+            return
+        }
+        markupTarget = .existing(attachment: attachment, image: image)
+    }
+
+    /// Persists a (possibly marked-up) image as a brand-new attachment.
+    private func attachImage(_ image: UIImage, fallbackData: Data?) async {
+        guard let projectID = voiceNote.project?.localID else { return }
+        guard let data = image.jpegData(compressionQuality: 0.9) ?? fallbackData else {
+            attachmentErrorMessage = "Obli could not encode that photo."
+            return
+        }
+        do {
+            let url = try await attachmentStore.persistAttachmentData(data, suggestedExtension: "jpg", projectID: projectID)
+            onAction(.addPhoto(url))
+        } catch {
+            attachmentErrorMessage = error.localizedDescription
+        }
+    }
+
+    private func attachOriginalData(_ data: Data) async {
+        guard let projectID = voiceNote.project?.localID else { return }
+        do {
+            let url = try await attachmentStore.persistAttachmentData(data, suggestedExtension: "jpg", projectID: projectID)
+            onAction(.addPhoto(url))
+        } catch {
+            attachmentErrorMessage = error.localizedDescription
+        }
+    }
+
+    /// Saves a marked-up version of an existing attachment as a new file and
+    /// re-points the attachment at it (so the thumbnail refreshes).
+    private func replaceImage(_ attachment: Attachment, with image: UIImage) async {
+        guard let projectID = voiceNote.project?.localID,
+              let data = image.jpegData(compressionQuality: 0.9) else { return }
+        do {
+            let url = try await attachmentStore.persistAttachmentData(data, suggestedExtension: "jpg", projectID: projectID)
+            onAction(.replacePhoto(attachment.localID, url))
         } catch {
             attachmentErrorMessage = error.localizedDescription
         }
